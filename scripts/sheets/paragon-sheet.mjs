@@ -424,6 +424,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     sheet: {
       template: `modules/${MODULE_ID}/templates/paragon-sheet.hbs`,
       scrollable: [
+        ".paragon-wotr-grid",
         ".paragon-col-hero",
         ".paragon-col-stage",
         ".paragon-bag-viewport",

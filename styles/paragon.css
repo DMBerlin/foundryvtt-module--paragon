@@ -53,10 +53,10 @@
   line-height: 1.1;
 }
 
-/* Minimum windowed dimensions so components never break on resize */
-.paragon-app:not(.minimized):not([data-display-mode="fullscreen"]) {
-  min-width: min(760px, 100vw);
-  min-height: min(560px, 100vh);
+/* Minimum windowed dimensions so the 3-column WotR layout never breaks on resize */
+.paragon-app:not(.minimized):not(.minimizing):not(.maximizing):not([data-display-mode="fullscreen"]) {
+  min-width: min(980px, 100vw);
+  min-height: min(640px, 100vh);
 }
 
 /* Fullscreen leaves exact room for Foundry's sidebar (measured dynamically) and respects minimize */
@@ -122,6 +122,8 @@
   padding: 0 1rem;
   background: var(--pg-veil-strong);
   border-bottom: 1px solid var(--pg-border);
+  container-type: inline-size;
+  container-name: paragon-topbar;
 }
 
 .paragon-tabs {
@@ -2213,6 +2215,23 @@
   text-shadow: 0 0 8px var(--pg-accent-glow);
 }
 
+@container paragon-topbar (max-width: 1060px) {
+  .paragon-tabs {
+    gap: 0.15rem;
+  }
+
+  .paragon-tab {
+    padding: 0.55rem 0.62rem;
+    font-size: 0.76rem;
+    gap: 0.32rem;
+  }
+
+  .paragon-top-btn {
+    padding: 0.3rem 0.5rem;
+    font-size: 0.74rem;
+  }
+}
+
 @container paragon-hero (max-width: 340px) {
   .paragon-hero-vitals {
     grid-template-columns: 1fr;
@@ -2222,11 +2241,14 @@
 /* Container query reacts to the sheet window width, not the browser viewport */
 @container paragon-content (max-width: 960px) {
   .paragon-wotr-grid {
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
     overflow-y: auto;
   }
 
   .paragon-col {
+    flex: 0 0 auto;
+    min-height: auto;
     overflow-y: visible;
     border-right: none;
     border-bottom: 1px solid var(--pg-border-faint);
