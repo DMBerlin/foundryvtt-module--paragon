@@ -347,7 +347,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       createItem: ParagonCharacterSheet.#onCreateItem,
       openRace: ParagonCharacterSheet.#onOpenRace,
       openTraitSelector: ParagonCharacterSheet.#onOpenTraitSelector,
-      executeHotbarSlot: ParagonCharacterSheet.#onExecuteHotbarSlot,
+      openResourceConfig: ParagonCharacterSheet.#onOpenResourceConfig,
+      clearHotbarSlot: ParagonCharacterSheet.#onClearHotbarSlot,
       adjustResource: ParagonCharacterSheet.#onAdjustResource,
       openRest: ParagonCharacterSheet.#onOpenRest,
       toggleEffect: ParagonCharacterSheet.#onToggleEffect,
@@ -1500,16 +1501,20 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     }).render(true);
   }
 
-  /** Execute the macro bound to one of the 10 Foundry hotbar slots. */
-  static async #onExecuteHotbarSlot(event, target) {
+  /** Open T20's native ResourceConfig modal (level/PV/PM attributes & manual toggle). */
+  static #onOpenResourceConfig() {
+    if (!this.isEditable) return;
+    const ResourceConfig = globalThis.tormenta20?.applications?.ResourceConfig;
+    if (!ResourceConfig) return;
+    new ResourceConfig(this.document).render(true);
+  }
+
+  /** Remove the macro bound to one of the 10 Foundry hotbar slots. */
+  static async #onClearHotbarSlot(event, target) {
+    if (ui.hotbar?.locked) return;
     const slotNum = Number(target.closest("[data-hotbar-slot]")?.dataset.hotbarSlot);
     if (!slotNum) return;
-    const page = ui.hotbar?.page || 1;
-    const entries = typeof game.user?.getHotbarMacros === "function" ? game.user.getHotbarMacros(page) : [];
-    const entry = entries.find((e) => e.slot === slotNum);
-    if (entry?.macro && typeof entry.macro.execute === "function") {
-      await entry.macro.execute();
-    }
+    await game.user.assignHotbarMacro(null, slotNum);
   }
 
   static async #onAdjustResource(event, target) {

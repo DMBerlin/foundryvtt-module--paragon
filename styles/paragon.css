@@ -512,18 +512,54 @@
 
 .paragon-attack-showcase {
   display: flex;
+  align-items: stretch;
+  gap: 0.45rem;
+}
+
+.paragon-attack-card {
+  flex: 1 1 auto;
+  display: flex;
   align-items: center;
-  gap: 0.55rem;
-  padding: 0.5rem 0.6rem;
+  gap: 0.6rem;
+  padding: 0.48rem 0.6rem;
   background: var(--pg-surface);
   border: 1px solid var(--pg-border-faint);
   border-radius: 6px;
+  cursor: pointer;
+  color: var(--pg-text-primary);
+  text-align: center;
+}
+
+.paragon-attack-card:hover {
+  border-color: var(--pg-accent);
+  background: var(--pg-surface-hover);
+}
+
+.paragon-attack-icon {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  padding: 2px;
+  border-radius: 5px;
+  border: 1px solid var(--pg-border-strong);
+  background: rgba(0, 0, 0, 0.45);
+  display: block;
+}
+
+.paragon-attack-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 3px;
+  border: none;
+  display: block;
 }
 
 .paragon-slot-square {
   width: 44px;
   height: 44px;
   flex: 0 0 44px;
+  align-self: center;
   padding: 2px;
   border-radius: 5px;
   border: 1px solid var(--pg-border-strong);
@@ -537,6 +573,7 @@
   object-fit: cover;
   border-radius: 3px;
   border: none;
+  display: block;
 }
 
 .paragon-attack-stats {
@@ -544,11 +581,6 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.35rem;
-  background: transparent;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  text-align: center;
 }
 
 .paragon-attack-metric {
@@ -656,15 +688,19 @@
 }
 
 .paragon-trait-key {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
   color: var(--pg-text-muted);
   font-size: 0.74rem;
+  text-align: left;
+  padding: 0;
 }
 
 .paragon-trait-btn {
   background: transparent;
   border: none;
-  padding: 0.1rem 0;
-  text-align: left;
   cursor: pointer;
   text-decoration: underline dotted var(--pg-border);
   text-underline-offset: 2px;

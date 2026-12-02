@@ -20,6 +20,11 @@
     </nav>
 
     <div class="paragon-topbar-actions">
+      {{#if editable}}
+        <button id="paragon-btn-resources" type="button" class="paragon-top-btn" data-action="openResourceConfig" title="{{localize 'PARAGON.Actions.ResourceConfig'}}">
+          <i class="fa-solid fa-heart-pulse"></i>
+        </button>
+      {{/if}}
       <button id="paragon-btn-rest" type="button" class="paragon-top-btn" data-action="openRest" title="{{localize 'PARAGON.Actions.Rest'}}">
         <i class="fa-solid fa-campground"></i>
         <span>{{localize "PARAGON.Actions.Rest"}}</span>
@@ -141,29 +146,37 @@
             </div>
           </div>
 
-          {{!-- Active Attack Block --}}
+          {{!-- Active Attack Block (single unified click area) --}}
           <div class="paragon-section-block">
             <h3 class="paragon-editorial-heading">
               <span>{{localize "PARAGON.HeroSummary.Attack"}}</span>
             </h3>
             {{#if featuredWeapon}}
               <div class="paragon-attack-showcase">
-                <button type="button" class="paragon-slot-square is-filled" data-action="rollItem" data-item-id="{{featuredWeapon.id}}" title="{{featuredWeapon.name}}">
-                  <img src="{{featuredWeapon.img}}" alt="{{featuredWeapon.name}}" />
-                </button>
-                <button type="button" class="paragon-attack-stats" data-action="rollItem" data-item-id="{{featuredWeapon.id}}">
-                  <div class="paragon-attack-metric">
-                    <small>{{localize "PARAGON.HeroSummary.AttackBonus"}}</small>
-                    <strong>{{featuredWeapon.attackBonus}}</strong>
-                  </div>
-                  <div class="paragon-attack-metric">
-                    <small>{{localize "PARAGON.HeroSummary.BaseDamage"}}</small>
-                    <strong>{{featuredWeapon.damage}}</strong>
-                  </div>
-                  <div class="paragon-attack-metric">
-                    <small>{{localize "PARAGON.HeroSummary.Critical"}}</small>
-                    <strong>{{featuredWeapon.critical}}</strong>
-                  </div>
+                <button
+                  type="button"
+                  class="paragon-attack-card"
+                  data-action="rollItem"
+                  data-item-id="{{featuredWeapon.id}}"
+                  title="{{featuredWeapon.name}}"
+                >
+                  <span class="paragon-attack-icon">
+                    <img src="{{featuredWeapon.img}}" alt="{{featuredWeapon.name}}" />
+                  </span>
+                  <span class="paragon-attack-stats">
+                    <span class="paragon-attack-metric">
+                      <small>{{localize "PARAGON.HeroSummary.AttackBonus"}}</small>
+                      <strong>{{featuredWeapon.attackBonus}}</strong>
+                    </span>
+                    <span class="paragon-attack-metric">
+                      <small>{{localize "PARAGON.HeroSummary.BaseDamage"}}</small>
+                      <strong>{{featuredWeapon.damage}}</strong>
+                    </span>
+                    <span class="paragon-attack-metric">
+                      <small>{{localize "PARAGON.HeroSummary.Critical"}}</small>
+                      <strong>{{featuredWeapon.critical}}</strong>
+                    </span>
+                  </span>
                 </button>
                 {{#if offHandPreview}}
                   <button type="button" class="paragon-slot-square is-filled" data-action="editItem" data-item-id="{{offHandPreview.id}}" title="{{offHandPreview.name}}">
@@ -374,15 +387,15 @@
             </div>
           </div>
 
-          {{!-- 10 Hotbar Slots Mapped Directly to Foundry Hotbar (Keys 1-9, 0) --}}
+          {{!-- 10 Hotbar Slots Mapped Directly to Foundry Hotbar (Keys 1-9, 0; click removes) --}}
           <div class="paragon-hotbar-grid" aria-label="{{localize 'PARAGON.PaperDoll.QuickBelt'}}">
             {{#each hotbarSlots as |slot|}}
               <button
                 type="button"
                 class="paragon-hotbar-slot {{#if slot.macro}}is-filled{{else}}is-empty{{/if}}"
                 data-hotbar-slot="{{slot.slot}}"
-                data-action="executeHotbarSlot"
-                title="{{#if slot.macro}}[{{slot.keyLabel}}] {{slot.macro.name}}{{else}}[{{slot.keyLabel}}] {{localize 'PARAGON.PaperDoll.QuickBelt'}}{{/if}}"
+                data-action="clearHotbarSlot"
+                title="{{#if slot.macro}}[{{slot.keyLabel}}] {{slot.macro.name}} — {{localize 'PARAGON.PaperDoll.ClickToRemove'}}{{else}}[{{slot.keyLabel}}] {{localize 'PARAGON.PaperDoll.QuickBelt'}}{{/if}}"
               >
                 <span class="paragon-hotkey-badge">{{slot.keyLabel}}</span>
                 {{#if slot.macro}}
