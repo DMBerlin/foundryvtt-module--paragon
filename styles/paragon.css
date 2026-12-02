@@ -478,12 +478,13 @@
 }
 
 .paragon-class-lvl {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.4rem;
-  height: 1.4rem;
-  flex: 0 0 1.4rem;
+  display: inline-grid;
+  place-items: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  flex: 0 0 1.45rem;
+  box-sizing: border-box;
+  padding: 0;
   border-radius: 50%;
   border: 1px solid var(--pg-border-strong);
   background: rgba(243, 215, 150, 0.12);
@@ -491,6 +492,8 @@
   font-family: var(--pg-font-display);
   font-weight: 700;
   font-size: 0.74rem;
+  line-height: 1;
+  text-align: center;
 }
 
 .paragon-class-name {
