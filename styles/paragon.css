@@ -1031,9 +1031,38 @@
   box-sizing: border-box;
   width: calc(var(--pg-grid-cell) * var(--pg-token-span-x));
   height: calc(var(--pg-grid-cell) * var(--pg-token-span-y));
-  border: 1px solid rgba(243, 215, 150, 0.42);
-  background: rgba(243, 215, 150, 0.05);
-  box-shadow: 0 0 18px rgba(243, 215, 150, 0.1);
+  border: 1px solid rgba(243, 215, 150, 0.34);
+  background: rgba(243, 215, 150, 0.04);
+  box-shadow: 0 0 14px rgba(243, 215, 150, 0.08);
+}
+
+.paragon-token-cell::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 1px solid rgba(252, 228, 166, 0.78);
+  box-shadow:
+    0 0 18px rgba(243, 215, 150, 0.28),
+    inset 0 0 12px rgba(243, 215, 150, 0.14);
+  pointer-events: none;
+  opacity: 0.2;
+  animation: paragon-token-pulse 4.2s ease-in-out infinite;
+}
+
+@keyframes paragon-token-pulse {
+  0%, 100% {
+    opacity: 0.18;
+  }
+  50% {
+    opacity: 0.92;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paragon-token-cell::after {
+    animation: none;
+    opacity: 0.45;
+  }
 }
 
 .paragon-token-preview {
