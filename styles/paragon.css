@@ -2445,21 +2445,31 @@
 
 /* Native Foundry v14 <prose-mirror> themed in Clay & Ember */
 .paragon-prosemirror {
+  position: relative;
   display: block;
   min-height: 170px;
   background: rgba(0, 0, 0, 0.26);
   border: 1px solid var(--pg-border-faint);
   border-radius: 6px;
-  padding: 0.55rem 0.7rem;
+  padding: 0;
   color: var(--pg-text-prose);
   font-family: var(--pg-font-prose);
   font-size: 0.88rem;
   line-height: 1.5;
 }
 
+.paragon-prosemirror.paragon-bio-readonly {
+  padding: 0.65rem 0.8rem;
+}
+
 .paragon-prosemirror .editor-content {
-  min-height: 145px;
+  min-height: 168px;
+  padding: 0.65rem 2.75rem 0.65rem 0.8rem;
   color: var(--pg-text-prose);
+}
+
+.paragon-prosemirror.active .editor-content {
+  padding: 0;
 }
 
 .paragon-prosemirror .editor-content p {
@@ -2470,13 +2480,34 @@
   margin-bottom: 0;
 }
 
-.paragon-prosemirror .editor-menu {
+.paragon-prosemirror menu {
+  margin: 0;
+  padding: 0.4rem 0.55rem;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+  align-items: center;
   background: rgba(14, 9, 8, 0.9);
   border-bottom: 1px solid var(--pg-border-faint);
-  border-radius: 4px 4px 0 0;
+  border-radius: 5px 5px 0 0;
 }
 
-.paragon-prosemirror button.toggle {
+.paragon-prosemirror menu button {
+  min-height: 1.7rem;
+  padding: 0.22rem 0.42rem;
+  border-radius: 4px;
+}
+
+.paragon-prosemirror .editor-container {
+  min-height: 150px;
+}
+
+.paragon-prosemirror .ProseMirror {
+  min-height: 145px;
+  padding: 0.65rem 0.8rem;
+  color: var(--pg-text-prose);
+}
+
+.paragon-prosemirror:not(.active) button.toggle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2485,8 +2516,8 @@
   min-width: 1.85rem;
   min-height: 1.85rem;
   padding: 0;
-  top: 0.4rem;
-  right: 0.4rem;
+  top: 0.45rem;
+  right: 0.45rem;
   color: var(--pg-accent);
   background: rgba(14, 9, 8, 0.82);
   border: 1px solid var(--pg-border);
@@ -2496,13 +2527,17 @@
   cursor: pointer;
 }
 
+.paragon-prosemirror.active button.toggle {
+  display: none;
+}
+
 .paragon-prosemirror button.toggle i,
 .paragon-prosemirror button.toggle::before {
   margin: 0;
   line-height: 1;
 }
 
-.paragon-prosemirror button.toggle:hover {
+.paragon-prosemirror:not(.active) button.toggle:hover {
   border-color: var(--pg-accent);
   background: var(--pg-surface-hover);
 }
