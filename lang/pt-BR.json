@@ -9,8 +9,66 @@
         "Fullscreen": "Tela cheia"
       }
     },
+    "Keybindings": {
+      "ToggleSheet": {
+        "Name": "Abrir/fechar ficha Paragon",
+        "Hint": "Abre ou fecha a ficha Paragon do seu personagem vinculado (ou do token selecionado)."
+      }
+    },
+    "Notifications": {
+      "NoCharacter": "Nenhum personagem vinculado ou selecionado para abrir a ficha Paragon."
+    },
     "Actions": {
-      "ToggleFullscreen": "Alternar tela cheia"
+      "ToggleFullscreen": "Alternar tela cheia",
+      "OpenClassicSheet": "Abrir ficha clássica T20",
+      "PickFullBodyArt": "Escolher arte de corpo inteiro",
+      "ResetFullBodyArt": "Voltar ao retrato padrão",
+      "Rest": "Descanso"
+    },
+    "Header": {
+      "Level": "Nv.",
+      "Race": "Raça",
+      "Origin": "Origem",
+      "Deity": "Divindade",
+      "NoClass": "Sem classe",
+      "PV": "PV",
+      "PM": "PM",
+      "Temp": "Temp",
+      "Defense": "Defesa",
+      "Movement": "Desl.",
+      "SpellDC": "CD Magia",
+      "Other": "Outros"
+    },
+    "Stage": {
+      "EquippedTitle": "Equipado",
+      "NoEquipped": "Nenhum equipamento vestido."
+    },
+    "Tabs": {
+      "Combat": "Combate",
+      "Inventory": "Inventário",
+      "Skills": "Perícias",
+      "Powers": "Poderes",
+      "Spells": "Grimório",
+      "Biography": "Biografia"
+    },
+    "Combat": {
+      "Abilities": "Atributos",
+      "Base": "Base",
+      "Checks": "Resistências & Iniciativa",
+      "Attacks": "Ataques & Armas",
+      "NoWeapons": "Nenhuma arma no inventário. Arraste armas dos compêndios para esta ficha.",
+      "Equipped": "Equipada",
+      "Effects": "Efeitos Ativos",
+      "NoEffects": "Nenhum efeito ativo no personagem.",
+      "AddEffect": "Novo Efeito"
+    },
+    "Effects": {
+      "NewName": "Novo Efeito"
+    },
+    "Milestones": {
+      "ComingM2": "Aba Inventário + Paper Doll interativo planejada para o Marco 2.",
+      "ComingM3": "Aba completa planejada para o Marco 3.",
+      "ComingM4": "Biografia & Diário com ProseMirror planejada para o Marco 4."
     }
   }
 }

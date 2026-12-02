@@ -1,22 +1,26 @@
-/* Paragon — Clay & Ember theme tokens (aligned with Lorekeeper) */
+/* Paragon — Clay & Ember theme (aligned with Lorekeeper) */
 
 .paragon-app,
 .paragon-app[data-theme="clay-ember"] {
   --pg-bg-top: #140e0c;
   --pg-bg-mid: #1d1211;
   --pg-bg-bottom: #4b1a18;
-  --pg-veil: rgba(0, 0, 0, 0.22);
-  --pg-veil-strong: rgba(0, 0, 0, 0.36);
+  --pg-surface: rgba(20, 14, 12, 0.56);
+  --pg-surface-hover: rgba(38, 22, 19, 0.78);
+  --pg-veil: rgba(0, 0, 0, 0.24);
+  --pg-veil-strong: rgba(0, 0, 0, 0.42);
   --pg-border-faint: rgba(232, 220, 200, 0.12);
   --pg-border: rgba(232, 220, 200, 0.24);
-  --pg-border-strong: rgba(232, 220, 200, 0.45);
+  --pg-border-strong: rgba(243, 215, 150, 0.5);
   --pg-text-primary: #efe6d8;
   --pg-text-prose: #d8cfc2;
   --pg-text-muted: #9e9183;
   --pg-text-dim: #73675d;
   --pg-accent: #f3d796;
-  --pg-icon-inactive: rgba(226, 216, 202, 0.62);
-  --pg-icon-active: #fce4a6;
+  --pg-accent-bright: #fce4a6;
+  --pg-accent-glow: rgba(246, 204, 118, 0.35);
+  --pg-pv-fill: linear-gradient(90deg, #7d2120 0%, #c9473a 100%);
+  --pg-pm-fill: linear-gradient(90deg, #21446b 0%, #4b82b8 100%);
   --pg-danger: #c95240;
   --pg-success: #92a67a;
   --pg-font-display: "Cinzel", Georgia, "Times New Roman", serif;
@@ -40,6 +44,12 @@
   border: none;
 }
 
+.paragon-app .window-header {
+  background: rgba(16, 10, 9, 0.92);
+  border-bottom: 1px solid var(--pg-border-faint);
+  color: var(--pg-accent);
+}
+
 .paragon-app .window-content {
   padding: 0;
   overflow: hidden;
@@ -54,54 +64,743 @@
   min-height: 0;
 }
 
+/* Header */
 .paragon-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  padding: 0.9rem 1.25rem;
+  gap: 0.75rem 1.25rem;
+  padding: 0.85rem 1.25rem;
   background: var(--pg-veil-strong);
   border-bottom: 1px solid var(--pg-border);
 }
 
-.paragon-title {
-  margin: 0;
-  font-family: var(--pg-font-display);
-  font-size: 1.4rem;
-  color: var(--pg-accent);
-  letter-spacing: 0.04em;
+.paragon-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 260px;
+  flex: 1 1 300px;
 }
 
-.paragon-body {
-  display: grid;
-  grid-template-columns: minmax(260px, 340px) 1fr;
-  gap: 1rem;
-  padding: 1rem 1.25rem;
-  min-height: 0;
-  overflow: auto;
-}
-
-.paragon-stage {
+.paragon-title-row {
   display: flex;
   align-items: center;
+  gap: 0.65rem;
+}
+
+.paragon-level-badge {
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  padding: 0.75rem;
-  background: var(--pg-veil);
-  border: 1px solid var(--pg-border-faint);
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  border: 1px solid var(--pg-border-strong);
+  background: radial-gradient(circle at 35% 30%, #4b1a18, #140e0c);
+  color: var(--pg-accent);
+  font-family: var(--pg-font-display);
+  font-weight: 700;
+  font-size: 0.95rem;
+  flex: 0 0 auto;
+}
+
+.paragon-name-input {
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid transparent;
+  color: var(--pg-accent);
+  font-family: var(--pg-font-display);
+  font-size: 1.4rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  padding: 0.1rem 0;
+}
+
+.paragon-name-input:hover,
+.paragon-name-input:focus {
+  border-bottom-color: var(--pg-border-strong);
+  box-shadow: none;
+  outline: none;
+}
+
+.paragon-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--pg-text-muted);
+}
+
+.paragon-chip {
+  color: var(--pg-text-prose);
+}
+
+.paragon-chip-btn {
+  background: transparent;
+  border: none;
+  padding: 0.1rem 0.3rem;
+  border-radius: 4px;
+  color: var(--pg-text-primary);
+  cursor: pointer;
+  line-height: 1.2;
+}
+
+.paragon-chip-btn:hover {
+  background: var(--pg-surface-hover);
+  color: var(--pg-accent);
+}
+
+.paragon-chip-muted {
+  color: var(--pg-text-dim);
+}
+
+.paragon-inline-input {
+  width: 7.5rem;
+  background: transparent;
+  border: none;
+  border-bottom: 1px dashed var(--pg-border-faint);
+  color: var(--pg-text-prose);
+  font-size: 0.85rem;
+  padding: 0.05rem 0.2rem;
+  height: auto;
+}
+
+.paragon-inline-input:focus {
+  border-bottom-color: var(--pg-accent);
+  box-shadow: none;
+  outline: none;
+}
+
+/* Vitals Strip */
+.paragon-vitals-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0.6rem;
+}
+
+.paragon-vital-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.35rem;
+  min-width: 185px;
+  padding: 0.45rem 0.65rem;
+  background: var(--pg-surface);
+  border: 1px solid var(--pg-border);
   border-radius: 6px;
 }
 
-.paragon-stage img {
+.paragon-vital-top {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.paragon-vital-label {
+  font-family: var(--pg-font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--pg-accent);
+}
+
+.paragon-vital-inputs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.paragon-vital-inputs input,
+.paragon-temp-input {
+  width: 2.6rem;
+  text-align: center;
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 4px;
+  color: var(--pg-text-primary);
+  font-weight: 600;
+  font-size: 0.85rem;
+  padding: 0.1rem 0.15rem;
+  height: 1.55rem;
+}
+
+.paragon-temp-input {
+  width: 2.4rem;
+  margin-left: auto;
+  color: var(--pg-accent);
+}
+
+.paragon-step-btn {
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--pg-border-faint);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--pg-text-prose);
+  cursor: pointer;
+  line-height: 1;
+}
+
+.paragon-step-btn:hover {
+  border-color: var(--pg-accent);
+  color: var(--pg-accent);
+}
+
+.paragon-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.paragon-bar-fill {
+  display: block;
+  height: 100%;
+  transition: width 160ms ease;
+}
+
+.paragon-vital-pv .paragon-bar-fill {
+  background: var(--pg-pv-fill);
+}
+
+.paragon-vital-pm .paragon-bar-fill {
+  background: var(--pg-pm-fill);
+}
+
+.paragon-stat-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 68px;
+  padding: 0.35rem 0.6rem;
+  background: var(--pg-surface);
+  border: 1px solid var(--pg-border);
+  border-radius: 6px;
+}
+
+.paragon-stat-label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--pg-text-muted);
+}
+
+.paragon-stat-value {
+  font-family: var(--pg-font-display);
+  font-size: 1.15rem;
+  color: var(--pg-accent);
+  line-height: 1.1;
+}
+
+.paragon-defense-sub {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.2rem;
+}
+
+.paragon-defense-sub select,
+.paragon-defense-sub input {
+  height: 1.35rem;
+  font-size: 0.72rem;
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--pg-text-prose);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 3px;
+  padding: 0 0.2rem;
+}
+
+.paragon-defense-sub input {
+  width: 2.1rem;
+  text-align: center;
+}
+
+.paragon-rest-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  padding: 0.35rem 0.75rem;
+  background: var(--pg-surface);
+  border: 1px solid var(--pg-border);
+  border-radius: 6px;
+  color: var(--pg-accent);
+  cursor: pointer;
+  font-size: 0.74rem;
+}
+
+.paragon-rest-btn:hover {
+  background: var(--pg-surface-hover);
+  border-color: var(--pg-accent);
+  box-shadow: 0 0 12px var(--pg-accent-glow);
+}
+
+/* Workspace */
+.paragon-workspace {
+  display: grid;
+  grid-template-columns: minmax(250px, 320px) minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Left WotR Stage */
+.paragon-stage {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  padding: 0.9rem;
+  border-right: 1px solid var(--pg-border);
+  background: linear-gradient(180deg, rgba(16, 10, 9, 0.48), rgba(75, 26, 24, 0.28));
+  min-height: 0;
+}
+
+.paragon-art-frame {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1px solid var(--pg-border-faint);
+  background: radial-gradient(ellipse at 50% 62%, rgba(243, 215, 150, 0.14), rgba(14, 9, 8, 0.78) 72%);
+}
+
+.paragon-art-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 66%;
+  margin: 0 auto;
+  background: linear-gradient(180deg, transparent, rgba(243, 215, 150, 0.06) 45%, transparent);
+  pointer-events: none;
+}
+
+.paragon-fullbody {
+  position: relative;
+  z-index: 1;
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
   border: none;
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.55));
 }
 
-.paragon-placeholder {
-  padding: 1rem 1.25rem;
-  background: var(--pg-veil);
+.paragon-art-actions {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 2;
+  display: flex;
+  gap: 0.35rem;
+  opacity: 0.25;
+  transition: opacity 150ms ease;
+}
+
+.paragon-art-frame:hover .paragon-art-actions {
+  opacity: 1;
+}
+
+.paragon-icon-btn {
+  width: 1.85rem;
+  height: 1.85rem;
+  border-radius: 50%;
+  border: 1px solid var(--pg-border);
+  background: rgba(20, 14, 12, 0.85);
+  color: var(--pg-accent);
+  cursor: pointer;
+}
+
+.paragon-icon-btn:hover {
+  border-color: var(--pg-accent);
+  background: rgba(75, 26, 24, 0.9);
+}
+
+.paragon-stage-gear {
+  padding: 0.6rem 0.7rem;
+  background: var(--pg-surface);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 6px;
+}
+
+.paragon-section-kicker {
+  margin: 0 0 0.45rem;
+  font-family: var(--pg-font-display);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--pg-accent);
+}
+
+.paragon-gear-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.paragon-gear-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.45rem;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 4px;
+  color: var(--pg-text-prose);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.paragon-gear-chip:hover {
+  border-color: var(--pg-accent);
+  color: var(--pg-accent);
+}
+
+.paragon-gear-chip img {
+  width: 16px;
+  height: 16px;
+  border: none;
+  border-radius: 2px;
+}
+
+/* Right Main Tabs & Panels */
+.paragon-main {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.paragon-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.5rem 1rem 0;
+  border-bottom: 1px solid var(--pg-border);
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.paragon-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.85rem;
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  color: var(--pg-text-muted);
+  font-family: var(--pg-font-display);
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.paragon-tab:hover {
+  color: var(--pg-text-primary);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.paragon-tab.is-active {
+  color: var(--pg-accent-bright);
+  border-bottom-color: var(--pg-accent);
+  background: rgba(243, 215, 150, 0.08);
+}
+
+.paragon-tab-count {
+  font-style: normal;
+  font-family: var(--pg-font-body);
+  font-size: 0.72rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--pg-text-muted);
+}
+
+.paragon-tab-body {
+  padding: 1rem 1.15rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.paragon-panel {
+  padding: 0.8rem 0.95rem;
+  background: var(--pg-surface);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 8px;
+}
+
+.paragon-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.65rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--pg-border-faint);
+}
+
+.paragon-panel-header h2 {
+  margin: 0;
+  border: none;
+  font-family: var(--pg-font-display);
+  font-size: 0.92rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--pg-accent);
+}
+
+/* Abilities Grid */
+.paragon-abilities-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.paragon-ability-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  background: rgba(0, 0, 0, 0.26);
+  border: 1px solid var(--pg-border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.paragon-ability-roll {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.55rem 0.25rem 0.45rem;
+  background: transparent;
+  border: none;
+  color: var(--pg-text-primary);
+  cursor: pointer;
+}
+
+.paragon-ability-roll:hover {
+  background: rgba(243, 215, 150, 0.1);
+}
+
+.paragon-ability-abbr {
+  font-family: var(--pg-font-display);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  color: var(--pg-text-muted);
+}
+
+.paragon-ability-val {
+  font-family: var(--pg-font-display);
+  font-size: 1.4rem;
+  color: var(--pg-accent);
+  line-height: 1.1;
+}
+
+.paragon-ability-base {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+  padding: 0.22rem 0.45rem;
+  background: rgba(0, 0, 0, 0.34);
+  border-top: 1px solid var(--pg-border-faint);
+  font-size: 0.7rem;
+  color: var(--pg-text-muted);
+}
+
+.paragon-ability-base input {
+  width: 2.2rem;
+  height: 1.3rem;
+  text-align: center;
+  background: transparent;
+  border: none;
+  color: var(--pg-text-prose);
+  font-size: 0.78rem;
+  padding: 0;
+}
+
+/* Combat Checks */
+.paragon-checks-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 0.5rem;
+}
+
+.paragon-check-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.45rem 0.65rem;
+  background: rgba(0, 0, 0, 0.26);
   border: 1px solid var(--pg-border-faint);
   border-radius: 6px;
   color: var(--pg-text-prose);
+  cursor: pointer;
+}
+
+.paragon-check-pill:hover {
+  border-color: var(--pg-accent);
+  background: var(--pg-surface-hover);
+}
+
+.paragon-check-pill.is-trained {
+  border-color: var(--pg-border);
+}
+
+.paragon-trained-icon {
+  color: var(--pg-accent);
+  font-size: 0.68rem;
+  margin-right: 0.2rem;
+}
+
+.paragon-check-val {
+  font-family: var(--pg-font-display);
+  color: var(--pg-accent);
+  font-size: 1rem;
+}
+
+/* Weapons & Effects Lists */
+.paragon-item-list,
+.paragon-effect-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.paragon-item-row,
+.paragon-effect-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 6px;
+  padding: 0.25rem 0.4rem;
+}
+
+.paragon-item-row.is-equipped {
+  border-color: var(--pg-border);
+}
+
+.paragon-effect-row.is-disabled {
+  opacity: 0.52;
+}
+
+.paragon-item-roll,
+.paragon-effect-toggle {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  background: transparent;
+  border: none;
+  color: var(--pg-text-primary);
+  text-align: left;
+  cursor: pointer;
+  padding: 0.2rem 0.25rem;
+}
+
+.paragon-item-roll:hover,
+.paragon-effect-toggle:hover {
+  color: var(--pg-accent-bright);
+}
+
+.paragon-item-icon,
+.paragon-effect-toggle img {
+  width: 28px;
+  height: 28px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid var(--pg-border-faint);
+}
+
+.paragon-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.paragon-item-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+}
+
+.paragon-item-sub {
+  font-size: 0.78rem;
+  color: var(--pg-text-muted);
+}
+
+.paragon-badge {
+  font-size: 0.68rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 4px;
+  border: 1px solid var(--pg-border-strong);
+  color: var(--pg-accent);
+  background: rgba(243, 215, 150, 0.1);
+}
+
+.paragon-toggle-icon {
+  margin-left: auto;
+  color: var(--pg-accent);
+}
+
+.paragon-row-action,
+.paragon-small-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.55rem;
+  border-radius: 4px;
+  border: 1px solid var(--pg-border-faint);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--pg-text-muted);
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.paragon-row-action:hover,
+.paragon-small-btn:hover {
+  border-color: var(--pg-accent);
+  color: var(--pg-accent);
+}
+
+.paragon-empty-note,
+.paragon-milestone-stub p {
+  margin: 0;
+  color: var(--pg-text-muted);
+  font-size: 0.85rem;
+}
+
+@media (max-width: 960px) {
+  .paragon-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .paragon-stage {
+    border-right: none;
+    border-bottom: 1px solid var(--pg-border);
+    max-height: 280px;
+  }
+
+  .paragon-abilities-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }

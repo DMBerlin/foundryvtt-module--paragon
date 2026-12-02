@@ -22,4 +22,4 @@ unlink: ## Remove o symlink do Foundry local
 
 check: ## Valida sintaxe JS e JSON do módulo
 	@node -e 'JSON.parse(require("fs").readFileSync("module.json","utf8")); JSON.parse(require("fs").readFileSync("lang/pt-BR.json","utf8")); console.log("JSON OK");'
-	@node --check scripts/paragon.mjs && echo "JS OK"
+	@for f in $$(find scripts -name '*.mjs'); do node --check "$$f" || exit 1; done && echo "JS OK"

@@ -1,84 +1,31 @@
-const MODULE_ID = "paragon";
-const SETTING_DISPLAY_MODE = "displayMode";
-const DISPLAY_MODES = Object.freeze({
-  WINDOWED: "windowed",
-  FULLSCREEN: "fullscreen",
-});
+import { DISPLAY_MODES, MODULE_ID, SETTINGS } from "./constants.mjs";
+import { ParagonCharacterSheet } from "./sheets/paragon-sheet.mjs";
 
-const { HandlebarsApplicationMixin } = foundry.applications.api;
-const { ActorSheetV2 } = foundry.applications.sheets;
-
-export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
-  static DEFAULT_OPTIONS = {
-    id: "paragon-sheet-{id}",
-    classes: ["paragon-app"],
-    tag: "form",
-    position: {
-      width: 1120,
-      height: 760,
-    },
-    window: {
-      resizable: true,
-      icon: "fa-solid fa-shield-halved",
-      controls: [
-        {
-          action: "toggleDisplayMode",
-          icon: "fa-solid fa-expand",
-          label: "PARAGON.Actions.ToggleFullscreen",
-        },
-      ],
-    },
-    form: {
-      submitOnChange: true,
-      closeOnSubmit: false,
-    },
-    actions: {
-      toggleDisplayMode: ParagonCharacterSheet.#onToggleDisplayMode,
-    },
-  };
-
-  static PARTS = {
-    sheet: {
-      template: `modules/${MODULE_ID}/templates/paragon-sheet.hbs`,
-    },
-  };
-
-  get title() {
-    return this.document?.name || "Paragon";
+function toggleOwnCharacterSheet() {
+  const actor = game.user?.character || canvas?.tokens?.controlled?.[0]?.actor;
+  if (!actor || actor.type !== "character") {
+    ui.notifications?.warn(game.i18n.localize("PARAGON.Notifications.NoCharacter"));
+    return false;
   }
 
-  async _prepareContext(options) {
-    const context = await super._prepareContext(options);
-    const actor = this.document;
-    const system = actor.system ?? {};
-    const displayMode = game.settings.get(MODULE_ID, SETTING_DISPLAY_MODE) || DISPLAY_MODES.WINDOWED;
-
-    return {
-      ...context,
-      actor,
-      system,
-      displayMode,
-      isFullscreen: displayMode === DISPLAY_MODES.FULLSCREEN,
-      fullBodyArt: actor.getFlag(MODULE_ID, "fullBodyArt") || actor.img,
-    };
+  const existing = [...foundry.applications.instances.values()].find(
+    (app) => app instanceof ParagonCharacterSheet && app.document?.id === actor.id,
+  );
+  if (existing) {
+    existing.close();
+    return true;
   }
 
-  _onRender(context, options) {
-    super._onRender(context, options);
-    const displayMode = game.settings.get(MODULE_ID, SETTING_DISPLAY_MODE) || DISPLAY_MODES.WINDOWED;
-    this.element.dataset.displayMode = displayMode;
-    this.element.dataset.theme = "clay-ember";
+  if (actor.sheet instanceof ParagonCharacterSheet) {
+    actor.sheet.render(true);
+  } else {
+    new ParagonCharacterSheet({ document: actor }).render(true);
   }
-
-  static async #onToggleDisplayMode() {
-    const current = game.settings.get(MODULE_ID, SETTING_DISPLAY_MODE) || DISPLAY_MODES.WINDOWED;
-    const next = current === DISPLAY_MODES.FULLSCREEN ? DISPLAY_MODES.WINDOWED : DISPLAY_MODES.FULLSCREEN;
-    await game.settings.set(MODULE_ID, SETTING_DISPLAY_MODE, next);
-  }
+  return true;
 }
 
 Hooks.once("init", () => {
-  game.settings.register(MODULE_ID, SETTING_DISPLAY_MODE, {
+  game.settings.register(MODULE_ID, SETTINGS.DISPLAY_MODE, {
     name: "PARAGON.Settings.DisplayMode.Name",
     hint: "PARAGON.Settings.DisplayMode.Hint",
     scope: "client",
@@ -96,6 +43,13 @@ Hooks.once("init", () => {
         }
       }
     },
+  });
+
+  game.keybindings.register(MODULE_ID, "toggleSheet", {
+    name: "PARAGON.Keybindings.ToggleSheet.Name",
+    hint: "PARAGON.Keybindings.ToggleSheet.Hint",
+    editable: [{ key: "KeyC" }],
+    onDown: () => toggleOwnCharacterSheet(),
   });
 
   foundry.documents.collections.Actors.registerSheet(MODULE_ID, ParagonCharacterSheet, {

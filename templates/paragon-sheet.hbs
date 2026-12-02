@@ -1,23 +1,328 @@
 <section class="paragon-shell">
+  {{!-- Top Hero Header --}}
   <header class="paragon-header">
-    <h1 class="paragon-title">{{actor.name}}</h1>
-    <div class="paragon-vitals">
-      <span>PV {{system.attributes.pv.value}} / {{system.attributes.pv.max}}</span>
-      &middot;
-      <span>PM {{system.attributes.pm.value}} / {{system.attributes.pm.max}}</span>
-      &middot;
-      <span>Defesa {{system.attributes.defesa.value}}</span>
+    <div class="paragon-identity">
+      <div class="paragon-title-row">
+        <span class="paragon-level-badge" title="{{localize 'PARAGON.Header.Level'}} {{level}}">
+          {{level}}
+        </span>
+        <input
+          class="paragon-name-input"
+          type="text"
+          name="name"
+          value="{{actor.name}}"
+          placeholder="{{localize 'T20.Name'}}"
+          {{disabled (not editable)}}
+        />
+      </div>
+
+      <div class="paragon-meta-row">
+        {{#if race}}
+          <button type="button" class="paragon-chip paragon-chip-btn" data-action="openRace">
+            {{race.name}}
+          </button>
+        {{else}}
+          <span class="paragon-chip paragon-chip-muted">{{localize "PARAGON.Header.Race"}}</span>
+        {{/if}}
+
+        <span class="paragon-meta-sep">&middot;</span>
+
+        {{#if classesSummary.length}}
+          {{#each classesSummary as |cls|}}
+            <button type="button" class="paragon-chip paragon-chip-btn" data-action="editItem" data-item-id="{{cls.id}}">
+              {{cls.name}} {{cls.level}}
+            </button>
+          {{/each}}
+        {{else}}
+          <span class="paragon-chip paragon-chip-muted">{{localize "PARAGON.Header.NoClass"}}</span>
+        {{/if}}
+
+        <span class="paragon-meta-sep">&middot;</span>
+
+        <input
+          class="paragon-inline-input"
+          type="text"
+          name="system.detalhes.origem"
+          value="{{system.detalhes.origem}}"
+          placeholder="{{localize 'PARAGON.Header.Origin'}}"
+          {{disabled (not editable)}}
+        />
+
+        <span class="paragon-meta-sep">&middot;</span>
+
+        <input
+          class="paragon-inline-input"
+          type="text"
+          name="system.detalhes.divindade"
+          value="{{system.detalhes.divindade}}"
+          placeholder="{{localize 'PARAGON.Header.Deity'}}"
+          {{disabled (not editable)}}
+        />
+      </div>
+    </div>
+
+    {{!-- Vitals Strip: PV, PM, Defense, Movement, CD, Rest --}}
+    <div class="paragon-vitals-strip">
+      <div class="paragon-vital-card paragon-vital-pv">
+        <div class="paragon-vital-top">
+          <span class="paragon-vital-label">{{localize "PARAGON.Header.PV"}}</span>
+          <div class="paragon-vital-inputs">
+            <button type="button" class="paragon-step-btn" data-action="adjustResource" data-resource="pv" data-delta="-1" aria-label="-1 PV">-</button>
+            <input type="number" name="system.attributes.pv.value" value="{{pv.value}}" {{disabled (not editable)}} />
+            <span class="paragon-sep">/</span>
+            <input type="number" name="system.attributes.pv.max" value="{{pv.max}}" {{disabled (not editable)}} />
+            <button type="button" class="paragon-step-btn" data-action="adjustResource" data-resource="pv" data-delta="1" aria-label="+1 PV">+</button>
+          </div>
+          <input
+            class="paragon-temp-input"
+            type="number"
+            name="system.attributes.pv.temp"
+            value="{{pv.temp}}"
+            placeholder="+{{localize 'PARAGON.Header.Temp'}}"
+            title="{{localize 'PARAGON.Header.Temp'}}"
+            {{disabled (not editable)}}
+          />
+        </div>
+        <div class="paragon-bar"><span class="paragon-bar-fill" style="width: {{pv.pct}}%"></span></div>
+      </div>
+
+      <div class="paragon-vital-card paragon-vital-pm">
+        <div class="paragon-vital-top">
+          <span class="paragon-vital-label">{{localize "PARAGON.Header.PM"}}</span>
+          <div class="paragon-vital-inputs">
+            <button type="button" class="paragon-step-btn" data-action="adjustResource" data-resource="pm" data-delta="-1" aria-label="-1 PM">-</button>
+            <input type="number" name="system.attributes.pm.value" value="{{pm.value}}" {{disabled (not editable)}} />
+            <span class="paragon-sep">/</span>
+            <input type="number" name="system.attributes.pm.max" value="{{pm.max}}" {{disabled (not editable)}} />
+            <button type="button" class="paragon-step-btn" data-action="adjustResource" data-resource="pm" data-delta="1" aria-label="+1 PM">+</button>
+          </div>
+          <input
+            class="paragon-temp-input"
+            type="number"
+            name="system.attributes.pm.temp"
+            value="{{pm.temp}}"
+            placeholder="+{{localize 'PARAGON.Header.Temp'}}"
+            title="{{localize 'PARAGON.Header.Temp'}}"
+            {{disabled (not editable)}}
+          />
+        </div>
+        <div class="paragon-bar"><span class="paragon-bar-fill" style="width: {{pm.pct}}%"></span></div>
+      </div>
+
+      <div class="paragon-stat-pill paragon-defense-pill">
+        <span class="paragon-stat-label">{{localize "PARAGON.Header.Defense"}}</span>
+        <strong class="paragon-stat-value">{{defesa.value}}</strong>
+        <div class="paragon-defense-sub">
+          <select name="system.attributes.defesa.atributo" {{disabled (not editable)}}>
+            {{#each defenseAbilityOptions as |opt|}}
+              <option value="{{opt.value}}" {{#if (eq opt.value ../defesa.atributo)}}selected{{/if}}>{{opt.label}}</option>
+            {{/each}}
+          </select>
+          <input
+            type="number"
+            name="system.attributes.defesa.outros"
+            value="{{defesa.outros}}"
+            title="{{localize 'PARAGON.Header.Other'}}"
+            {{disabled (not editable)}}
+          />
+        </div>
+      </div>
+
+      <div class="paragon-stat-pill">
+        <span class="paragon-stat-label">{{localize "PARAGON.Header.Movement"}}</span>
+        <strong class="paragon-stat-value">{{movementWalk}}m</strong>
+      </div>
+
+      {{#if spellDC}}
+        <div class="paragon-stat-pill">
+          <span class="paragon-stat-label">{{localize "PARAGON.Header.SpellDC"}}</span>
+          <strong class="paragon-stat-value">{{spellDC}}</strong>
+        </div>
+      {{/if}}
+
+      <button type="button" class="paragon-rest-btn" data-action="openRest" title="{{localize 'PARAGON.Actions.Rest'}}">
+        <i class="fa-solid fa-campground"></i>
+        <span>{{localize "PARAGON.Actions.Rest"}}</span>
+      </button>
     </div>
   </header>
 
-  <main class="paragon-body">
+  {{!-- Main Two-Column CRPG Body --}}
+  <div class="paragon-workspace">
+    {{!-- Left WotR Hero Stage --}}
     <aside class="paragon-stage">
-      <img src="{{fullBodyArt}}" alt="{{actor.name}}" />
+      <div class="paragon-art-frame">
+        <div class="paragon-art-backdrop"></div>
+        <img class="paragon-fullbody" src="{{fullBodyArt}}" alt="{{actor.name}}" />
+        {{#if editable}}
+          <div class="paragon-art-actions">
+            <button type="button" class="paragon-icon-btn" data-action="pickFullBodyArt" title="{{localize 'PARAGON.Actions.PickFullBodyArt'}}">
+              <i class="fa-solid fa-image"></i>
+            </button>
+            {{#if hasCustomArt}}
+              <button type="button" class="paragon-icon-btn" data-action="resetFullBodyArt" title="{{localize 'PARAGON.Actions.ResetFullBodyArt'}}">
+                <i class="fa-solid fa-rotate-left"></i>
+              </button>
+            {{/if}}
+          </div>
+        {{/if}}
+      </div>
+
+      <div class="paragon-stage-gear">
+        <h3 class="paragon-section-kicker">{{localize "PARAGON.Stage.EquippedTitle"}}</h3>
+        {{#if equippedGear.length}}
+          <ul class="paragon-gear-chips">
+            {{#each equippedGear as |gear|}}
+              <li data-item-id="{{gear.id}}">
+                <button type="button" class="paragon-gear-chip" data-action="editItem">
+                  <img src="{{gear.img}}" alt="{{gear.name}}" />
+                  <span>{{gear.name}}</span>
+                </button>
+              </li>
+            {{/each}}
+          </ul>
+        {{else}}
+          <p class="paragon-empty-note">{{localize "PARAGON.Stage.NoEquipped"}}</p>
+        {{/if}}
+      </div>
     </aside>
 
-    <div class="paragon-placeholder">
-      <p><strong>Paragon</strong> — esqueleto inicial (Foundry v14 + Tormenta20).</p>
-      <p>Modo atual: <code>{{displayMode}}</code></p>
-    </div>
-  </main>
+    {{!-- Right Tabbed Content Area --}}
+    <main class="paragon-main">
+      <nav class="paragon-tabs" aria-label="Abas da ficha">
+        {{#each tabs as |tab|}}
+          <button
+            type="button"
+            class="paragon-tab {{#if tab.active}}is-active{{/if}}"
+            data-action="switchTab"
+            data-tab="{{tab.id}}"
+          >
+            <i class="{{tab.icon}}"></i>
+            <span>{{localize tab.label}}</span>
+            {{#if tab.count}}
+              <em class="paragon-tab-count">{{tab.count}}</em>
+            {{/if}}
+          </button>
+        {{/each}}
+      </nav>
+
+      <div class="paragon-tab-body">
+        {{#if (eq activeTab "combat")}}
+          {{!-- 1. Abilities --}}
+          <section class="paragon-panel">
+            <header class="paragon-panel-header">
+              <h2>{{localize "PARAGON.Combat.Abilities"}}</h2>
+            </header>
+            <div class="paragon-abilities-grid">
+              {{#each abilities as |atr|}}
+                <div class="paragon-ability-card">
+                  <button type="button" class="paragon-ability-roll" data-action="rollAbility" data-ability="{{atr.key}}">
+                    <span class="paragon-ability-abbr">{{atr.abbr}}</span>
+                    <strong class="paragon-ability-val">{{atr.signed}}</strong>
+                  </button>
+                  <label class="paragon-ability-base">
+                    <span>{{localize "PARAGON.Combat.Base"}}</span>
+                    <input type="number" name="system.atributos.{{atr.key}}.base" value="{{atr.base}}" {{disabled (not ../editable)}} />
+                  </label>
+                </div>
+              {{/each}}
+            </div>
+          </section>
+
+          {{!-- 2. Combat Checks (Inic, Perc, Fort, Ref, Von) --}}
+          <section class="paragon-panel">
+            <header class="paragon-panel-header">
+              <h2>{{localize "PARAGON.Combat.Checks"}}</h2>
+            </header>
+            <div class="paragon-checks-grid">
+              {{#each combatSkills as |sk|}}
+                <button type="button" class="paragon-check-pill {{#if sk.trained}}is-trained{{/if}}" data-action="rollSkill" data-skill="{{sk.key}}">
+                  <span class="paragon-check-name">
+                    {{#if sk.trained}}<i class="fa-solid fa-star paragon-trained-icon"></i>{{/if}}
+                    {{sk.label}}
+                  </span>
+                  <strong class="paragon-check-val">{{sk.signed}}</strong>
+                </button>
+              {{/each}}
+            </div>
+          </section>
+
+          {{!-- 3. Weapons & Attacks --}}
+          <section class="paragon-panel">
+            <header class="paragon-panel-header">
+              <h2>{{localize "PARAGON.Combat.Attacks"}}</h2>
+            </header>
+            {{#if weapons.length}}
+              <ul class="paragon-item-list">
+                {{#each weapons as |weapon|}}
+                  <li class="paragon-item-row {{#if weapon.equipped}}is-equipped{{/if}}" data-item-id="{{weapon.id}}">
+                    <button type="button" class="paragon-item-roll" data-action="rollItem">
+                      <img class="paragon-item-icon" src="{{weapon.img}}" alt="{{weapon.name}}" />
+                      <div class="paragon-item-info">
+                        <span class="paragon-item-name">
+                          {{weapon.name}}
+                          {{#if weapon.equipped}}
+                            <span class="paragon-badge">{{localize "PARAGON.Combat.Equipped"}}</span>
+                          {{/if}}
+                        </span>
+                        <span class="paragon-item-sub">{{weapon.summary}}</span>
+                      </div>
+                    </button>
+                    <button type="button" class="paragon-row-action" data-action="editItem" title="{{localize 'T20.Edit'}}">
+                      <i class="fa-solid fa-pen"></i>
+                    </button>
+                  </li>
+                {{/each}}
+              </ul>
+            {{else}}
+              <p class="paragon-empty-note">{{localize "PARAGON.Combat.NoWeapons"}}</p>
+            {{/if}}
+          </section>
+
+          {{!-- 4. Active Effects --}}
+          <section class="paragon-panel">
+            <header class="paragon-panel-header">
+              <h2>{{localize "PARAGON.Combat.Effects"}}</h2>
+              {{#if editable}}
+                <button type="button" class="paragon-small-btn" data-action="createEffect">
+                  <i class="fa-solid fa-plus"></i>
+                  <span>{{localize "PARAGON.Combat.AddEffect"}}</span>
+                </button>
+              {{/if}}
+            </header>
+            {{#if effects.length}}
+              <ul class="paragon-effect-list">
+                {{#each effects as |ef|}}
+                  <li class="paragon-effect-row {{#if ef.disabled}}is-disabled{{/if}}" data-effect-id="{{ef.id}}">
+                    <button type="button" class="paragon-effect-toggle" data-action="toggleEffect">
+                      <img src="{{ef.img}}" alt="{{ef.name}}" />
+                      <span>{{ef.name}}</span>
+                      <i class="fa-solid {{#if ef.disabled}}fa-toggle-off{{else}}fa-toggle-on{{/if}} paragon-toggle-icon"></i>
+                    </button>
+                    <button type="button" class="paragon-row-action" data-action="editEffect" title="{{localize 'T20.Edit'}}">
+                      <i class="fa-solid fa-pen"></i>
+                    </button>
+                  </li>
+                {{/each}}
+              </ul>
+            {{else}}
+              <p class="paragon-empty-note">{{localize "PARAGON.Combat.NoEffects"}}</p>
+            {{/if}}
+          </section>
+        {{else if (eq activeTab "inventory")}}
+          <section class="paragon-panel paragon-milestone-stub">
+            <p>{{localize "PARAGON.Milestones.ComingM2"}}</p>
+          </section>
+        {{else if (eq activeTab "biography")}}
+          <section class="paragon-panel paragon-milestone-stub">
+            <p>{{localize "PARAGON.Milestones.ComingM4"}}</p>
+          </section>
+        {{else}}
+          <section class="paragon-panel paragon-milestone-stub">
+            <p>{{localize "PARAGON.Milestones.ComingM3"}}</p>
+          </section>
+        {{/if}}
+      </div>
+    </main>
+  </div>
 </section>
