@@ -144,7 +144,7 @@
                       <span class="paragon-class-lvl">{{cls.level}}</span>
                       <span class="paragon-class-name">{{cls.name}}</span>
                       {{#if (and ../isMulticlass cls.initial)}}
-                        <i class="fa-solid fa-star paragon-class-initial" title="{{localize 'T20.ClassInitial'}}"></i>
+                        <i class="fa-solid fa-star paragon-class-initial" title="{{localize 'T20.ClassOriginal'}}"></i>
                       {{/if}}
                     </button>
                   {{/each}}
@@ -167,7 +167,8 @@
                   class="paragon-attack-card"
                   data-action="rollItem"
                   data-item-id="{{featuredWeapon.id}}"
-                  title="{{featuredWeapon.name}}"
+                  data-paragon-tooltip="item"
+                  aria-label="{{featuredWeapon.name}}"
                 >
                   <span class="paragon-attack-icon">
                     <img src="{{featuredWeapon.img}}" alt="{{featuredWeapon.name}}" />
@@ -188,7 +189,7 @@
                   </span>
                 </button>
                 {{#if offHandPreview}}
-                  <button type="button" class="paragon-slot-square is-filled" data-action="editItem" data-item-id="{{offHandPreview.id}}" title="{{offHandPreview.name}}">
+                  <button type="button" class="paragon-slot-square is-filled" data-action="editItem" data-item-id="{{offHandPreview.id}}" data-paragon-tooltip="item" aria-label="{{offHandPreview.name}}">
                     <img src="{{offHandPreview.img}}" alt="{{offHandPreview.name}}" />
                   </button>
                 {{/if}}
@@ -329,7 +330,7 @@
               {{#each leftSlots as |slot|}}
                 <div class="paragon-doll-slot {{#if slot.item}}is-filled{{/if}} {{#if slot.mirrored}}is-mirrored{{/if}}" data-slot-key="{{slot.slotKey}}">
                   {{#if slot.item}}
-                    <button type="button" class="paragon-slot-btn draggable" draggable="true" data-item-id="{{slot.item.id}}" data-action="toggleEquip" title="{{slot.item.tooltip}}">
+                    <button type="button" class="paragon-slot-btn draggable" draggable="true" data-item-id="{{slot.item.id}}" data-paragon-tooltip="item" data-action="toggleEquip" aria-label="{{slot.item.name}}">
                       <img src="{{slot.item.img}}" alt="{{slot.item.name}}" />
                     </button>
                   {{else}}
@@ -345,8 +346,9 @@
             {{!-- Center Virtual Grid Token Preview (Read-only) --}}
             <div
               class="paragon-arch-stage paragon-token-stage"
-              data-grid-span="{{tokenPreview.gridSpan}}"
-              style="--pg-token-span: {{tokenPreview.gridSpan}}; --pg-token-scale: {{tokenPreview.scale}};"
+              data-grid-span-x="{{tokenPreview.gridSpanX}}"
+              data-grid-span-y="{{tokenPreview.gridSpanY}}"
+              style="--pg-token-span-x: {{tokenPreview.gridSpanX}}; --pg-token-span-y: {{tokenPreview.gridSpanY}}; --pg-token-max-span: {{tokenPreview.maxSpan}}; --pg-token-scale: {{tokenPreview.scale}};"
             >
               <div class="paragon-tactical-grid" aria-hidden="true"></div>
               <div class="paragon-grid-vignette" aria-hidden="true"></div>
@@ -361,7 +363,7 @@
               {{#each rightSlots as |slot|}}
                 <div class="paragon-doll-slot {{#if slot.item}}is-filled{{/if}}" data-slot-key="{{slot.slotKey}}">
                   {{#if slot.item}}
-                    <button type="button" class="paragon-slot-btn draggable" draggable="true" data-item-id="{{slot.item.id}}" data-action="toggleEquip" title="{{slot.item.tooltip}}">
+                    <button type="button" class="paragon-slot-btn draggable" draggable="true" data-item-id="{{slot.item.id}}" data-paragon-tooltip="item" data-action="toggleEquip" aria-label="{{slot.item.name}}">
                       <img src="{{slot.item.img}}" alt="{{slot.item.name}}" />
                     </button>
                   {{else}}
@@ -456,8 +458,9 @@
                     class="paragon-inv-cell is-filled draggable {{#if item.equipped}}is-equipped{{/if}}"
                     draggable="true"
                     data-item-id="{{item.id}}"
+                    data-paragon-tooltip="item"
                     data-action="activateInventoryItem"
-                    title="{{item.tooltip}}"
+                    aria-label="{{item.name}}"
                   >
                     <img src="{{item.img}}" alt="{{item.name}}" />
                     {{#if item.showQty}}
@@ -477,7 +480,7 @@
                 <ul class="paragon-item-list">
                   {{#each inventoryItems as |item|}}
                     <li class="paragon-item-row draggable {{#if item.equipped}}is-equipped{{/if}}" draggable="true" data-item-id="{{item.id}}">
-                      <button type="button" class="paragon-item-roll" data-action="activateInventoryItem" title="{{item.tooltip}}">
+                      <button type="button" class="paragon-item-roll" data-action="activateInventoryItem" data-item-id="{{item.id}}" data-paragon-tooltip="item" aria-label="{{item.name}}">
                         <img class="paragon-item-icon" src="{{item.img}}" alt="{{item.name}}" />
                         <div class="paragon-item-info">
                           <span class="paragon-item-name">
@@ -608,7 +611,7 @@
             <ul class="paragon-item-list">
               {{#each weapons as |weapon|}}
                 <li class="paragon-item-row draggable {{#if weapon.equipped}}is-equipped{{/if}}" draggable="true" data-item-id="{{weapon.id}}">
-                  <button type="button" class="paragon-item-roll" data-action="rollItem">
+                  <button type="button" class="paragon-item-roll" data-action="rollItem" data-item-id="{{weapon.id}}" data-paragon-tooltip="item" aria-label="{{weapon.name}}">
                     <img class="paragon-item-icon" src="{{weapon.img}}" alt="{{weapon.name}}" />
                     <div class="paragon-item-info">
                       <span class="paragon-item-name">

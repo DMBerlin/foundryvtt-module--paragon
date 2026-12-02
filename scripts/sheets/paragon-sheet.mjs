@@ -13,6 +13,7 @@ import {
   SETTINGS,
   TABS,
 } from "../constants.mjs";
+import { buildItemTooltipHTML } from "../tooltip.mjs";
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ActorSheetV2 } = foundry.applications.sheets;
@@ -299,6 +300,9 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #inventoryView = "grid";
   #windowedPosition = null;
   #resizeListener = null;
+  #tooltipTimer = null;
+  #tooltipToken = 0;
+  #tooltipTarget = null;
 
   static DEFAULT_OPTIONS = {
     id: "paragon-sheet-{id}",
@@ -421,7 +425,59 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     return super.setPosition(position);
   }
 
+  #cancelItemTooltip() {
+    if (this.#tooltipTimer) {
+      clearTimeout(this.#tooltipTimer);
+      this.#tooltipTimer = null;
+    }
+    this.#tooltipToken++;
+    if (this.#tooltipTarget) {
+      if (game.tooltip?.element === this.#tooltipTarget) {
+        game.tooltip.deactivate();
+      }
+      this.#tooltipTarget = null;
+    }
+  }
+
+  #scheduleItemTooltip(el, itemId) {
+    this.#cancelItemTooltip();
+    const item = this.document.items.get(itemId);
+    if (!item || !game.tooltip) return;
+
+    const token = ++this.#tooltipToken;
+    this.#tooltipTarget = el;
+    const isRightCol = Boolean(el.closest(".paragon-col-bag"));
+    const directions = foundry.helpers?.interaction?.TooltipManager?.TOOLTIP_DIRECTIONS ?? {
+      LEFT: "LEFT",
+      RIGHT: "RIGHT",
+    };
+    const direction = isRightCol ? directions.LEFT : directions.RIGHT;
+
+    this.#tooltipTimer = setTimeout(async () => {
+      this.#tooltipTimer = null;
+      if (token !== this.#tooltipToken || !el.isConnected) return;
+      const html = await buildItemTooltipHTML(item, {
+        equipped: isItemEquipped(item),
+        stackSpaces: computeStackSpaces(item),
+        weaponStats: item.type === "arma" ? extractWeaponStats(item) : null,
+        action: el.dataset.action || "",
+      });
+      if (token !== this.#tooltipToken || !el.isConnected) return;
+      game.tooltip.activate(el, {
+        html,
+        cssClass: "paragon-item-tooltip",
+        direction,
+      });
+    }, 140);
+  }
+
+  _replaceHTML(result, content, options) {
+    this.#cancelItemTooltip();
+    return super._replaceHTML(result, content, options);
+  }
+
   async _onClose(options) {
+    this.#cancelItemTooltip();
     if (this.#resizeListener) {
       window.removeEventListener("resize", this.#resizeListener);
       this.#resizeListener = null;
@@ -846,15 +902,22 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const traits = buildTraitsContext(system);
 
     const tokenDoc = actor.token || actor.prototypeToken;
-    const tokenSrc = tokenDoc?.texture?.src || actor.img;
+    const rawTokenSrc = tokenDoc?.texture?.src || "";
+    const isWildcardOrVideo = !rawTokenSrc
+      || rawTokenSrc.includes("*")
+      || /\.(webm|mp4|m4v|ogv)$/i.test(rawTokenSrc)
+      || Boolean(foundry.helpers?.media?.VideoHelper?.hasVideoExtension?.(rawTokenSrc));
+    const tokenSrc = isWildcardOrVideo ? actor.img : rawTokenSrc;
     const rawScale = Number(tokenDoc?.texture?.scaleX);
     const tokenScale = Number.isFinite(rawScale) && rawScale > 0 ? Math.max(0.7, Math.min(1.6, rawScale)) : 1;
-    const rawSpan = Math.round(Number(tokenDoc?.width) || 1);
-    const tokenGridSpan = Math.max(1, Math.min(3, rawSpan));
+    const gridSpanX = Math.max(1, Math.min(3, Math.round(Number(tokenDoc?.width) || 1)));
+    const gridSpanY = Math.max(1, Math.min(3, Math.round(Number(tokenDoc?.height) || 1)));
     const tokenPreview = {
       src: tokenSrc,
       scale: tokenScale,
-      gridSpan: tokenGridSpan,
+      gridSpanX,
+      gridSpanY,
+      maxSpan: Math.max(gridSpanX, gridSpanY),
     };
 
     return {
@@ -1143,6 +1206,14 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         }
         item.sheet?.render(true);
       });
+    });
+
+    // Rich CRPG hover tooltip on inventory, paper-doll, attack and combat item elements
+    this.element.querySelectorAll("[data-paragon-tooltip='item'][data-item-id]").forEach((el) => {
+      el.addEventListener("pointerenter", () => this.#scheduleItemTooltip(el, el.dataset.itemId));
+      el.addEventListener("pointerleave", () => this.#cancelItemTooltip());
+      el.addEventListener("pointerdown", () => this.#cancelItemTooltip());
+      el.addEventListener("dragstart", () => this.#cancelItemTooltip());
     });
 
     // Drag start/end on draggable items highlights eligible Paper Doll slots

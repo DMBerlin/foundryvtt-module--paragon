@@ -923,9 +923,13 @@
 
 /* Virtual Grid Token Preview Stage (Read-only, snapped precisely to grid lines) */
 .paragon-arch-stage.paragon-token-stage {
-  --pg-grid-cell: 84px;
-  --pg-token-span: 1;
+  --pg-token-span-x: 1;
+  --pg-token-span-y: 1;
+  --pg-token-max-span: 1;
   --pg-token-scale: 1;
+  --pg-grid-cell: min(84px, calc(90cqi / (var(--pg-token-max-span) * max(1, var(--pg-token-scale)))));
+  --pg-grid-pos-x: 50%;
+  --pg-grid-pos-y: 50%;
   position: relative;
   height: 100%;
   min-height: 280px;
@@ -933,6 +937,7 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  container-type: inline-size;
   border-radius: 140px 140px 10px 10px;
   border: 1px solid var(--pg-border);
   background: #120c0a;
@@ -941,12 +946,12 @@
   user-select: none;
 }
 
-.paragon-arch-stage.paragon-token-stage[data-grid-span="2"] {
-  --pg-grid-cell: 64px;
+.paragon-arch-stage.paragon-token-stage[data-grid-span-x="2"] {
+  --pg-grid-pos-x: calc(50% + var(--pg-grid-cell) / 2);
 }
 
-.paragon-arch-stage.paragon-token-stage[data-grid-span="3"] {
-  --pg-grid-cell: 52px;
+.paragon-arch-stage.paragon-token-stage[data-grid-span-y="2"] {
+  --pg-grid-pos-y: calc(50% + var(--pg-grid-cell) / 2);
 }
 
 .paragon-tactical-grid {
@@ -956,15 +961,9 @@
     linear-gradient(to right, rgba(243, 215, 150, 0.16) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(243, 215, 150, 0.16) 1px, transparent 1px);
   background-size: var(--pg-grid-cell) var(--pg-grid-cell);
-  /* For odd spans (1x1, 3x3), 50% places the 0px gridline exactly at center - cell/2 */
-  background-position: 50% 50%;
+  background-position: var(--pg-grid-pos-x) var(--pg-grid-pos-y);
   -webkit-mask-image: radial-gradient(ellipse 74% 74% at 50% 50%, #000 30%, rgba(0, 0, 0, 0.32) 68%, transparent 100%);
   mask-image: radial-gradient(ellipse 74% 74% at 50% 50%, #000 30%, rgba(0, 0, 0, 0.32) 68%, transparent 100%);
-}
-
-/* For even spans (2x2), shift by +cell/2 so a gridline passes cleanly through exact center */
-.paragon-arch-stage.paragon-token-stage[data-grid-span="2"] .paragon-tactical-grid {
-  background-position: calc(50% + var(--pg-grid-cell) / 2) calc(50% + var(--pg-grid-cell) / 2);
 }
 
 .paragon-grid-vignette {
@@ -981,8 +980,8 @@
 .paragon-token-cell {
   position: absolute;
   box-sizing: border-box;
-  width: calc(var(--pg-grid-cell) * var(--pg-token-span));
-  height: calc(var(--pg-grid-cell) * var(--pg-token-span));
+  width: calc(var(--pg-grid-cell) * var(--pg-token-span-x));
+  height: calc(var(--pg-grid-cell) * var(--pg-token-span-y));
   border: 1px solid rgba(243, 215, 150, 0.42);
   background: rgba(243, 215, 150, 0.05);
   box-shadow: 0 0 18px rgba(243, 215, 150, 0.1);
@@ -991,8 +990,8 @@
 .paragon-token-preview {
   position: relative;
   z-index: 2;
-  width: calc(var(--pg-grid-cell) * var(--pg-token-span));
-  height: calc(var(--pg-grid-cell) * var(--pg-token-span));
+  width: calc(var(--pg-grid-cell) * var(--pg-token-span-x));
+  height: calc(var(--pg-grid-cell) * var(--pg-token-span-y));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1595,6 +1594,162 @@
   margin: 0;
   color: var(--pg-text-muted);
   font-size: 0.82rem;
+}
+
+/* Rich CRPG Item Hover Tooltip (rendered inside Foundry's #tooltip) */
+#tooltip.paragon-item-tooltip,
+.paragon-item-tooltip {
+  padding: 0;
+  max-width: 340px;
+  min-width: 260px;
+  background: linear-gradient(180deg, #160f0d 0%, #201311 65%, #371614 100%);
+  border: 1px solid rgba(243, 215, 150, 0.5);
+  border-radius: 8px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78), inset 0 0 0 1px rgba(232, 220, 200, 0.08);
+  color: #efe6d8;
+  font-family: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+  font-variant-numeric: lining-nums tabular-nums;
+  text-align: left;
+  overflow: hidden;
+}
+
+.pg-tt-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.pg-tt-head {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.65rem 0.8rem;
+  background: rgba(10, 6, 6, 0.55);
+  border-bottom: 1px solid rgba(232, 220, 200, 0.18);
+}
+
+.pg-tt-icon {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  object-fit: cover;
+  border-radius: 5px;
+  border: 1px solid rgba(243, 215, 150, 0.45);
+  background: #0d0807;
+}
+
+.pg-tt-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.pg-tt-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.pg-tt-name {
+  font-family: "Cinzel", "Palatino Linotype", Georgia, serif;
+  font-size: 0.96rem;
+  color: #f3d796;
+  line-height: 1.15;
+}
+
+.pg-tt-badge {
+  font-size: 0.64rem;
+  padding: 0.04rem 0.35rem;
+  border-radius: 4px;
+  border: 1px solid rgba(243, 215, 150, 0.55);
+  color: #fce4a6;
+  background: rgba(243, 215, 150, 0.12);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.pg-tt-sub {
+  font-size: 0.74rem;
+  color: #9e9183;
+}
+
+.pg-tt-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.35rem;
+  padding: 0.55rem 0.8rem;
+  background: rgba(0, 0, 0, 0.22);
+  border-bottom: 1px solid rgba(232, 220, 200, 0.12);
+}
+
+.pg-tt-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 0.06rem;
+}
+
+.pg-tt-metric small {
+  font-size: 0.64rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #9e9183;
+}
+
+.pg-tt-metric strong {
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 0.86rem;
+  color: #f3d796;
+}
+
+.pg-tt-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+  padding: 0.45rem 0.8rem 0;
+}
+
+.pg-tt-tag {
+  font-size: 0.68rem;
+  padding: 0.08rem 0.4rem;
+  border-radius: 4px;
+  background: rgba(243, 215, 150, 0.08);
+  border: 1px solid rgba(232, 220, 200, 0.16);
+  color: #d8cfc2;
+}
+
+.pg-tt-desc {
+  padding: 0.55rem 0.8rem;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: #d8cfc2;
+  max-height: 190px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(180deg, #000 82%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 82%, transparent 100%);
+}
+
+.pg-tt-desc p {
+  margin: 0 0 0.4rem;
+}
+
+.pg-tt-desc p:last-child {
+  margin-bottom: 0;
+}
+
+.pg-tt-desc.is-empty {
+  color: #73675d;
+  font-style: italic;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.pg-tt-foot {
+  padding: 0.4rem 0.8rem;
+  background: rgba(10, 6, 6, 0.5);
+  border-top: 1px solid rgba(232, 220, 200, 0.12);
+  font-size: 0.68rem;
+  color: #9e9183;
 }
 
 /* Container query reacts to the sheet window width, not the browser viewport */

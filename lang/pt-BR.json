@@ -140,6 +140,23 @@
     "Milestones": {
       "ComingM3": "Aba completa planejada para o Marco 3.",
       "ComingM4": "Biografia & Diário com ProseMirror planejada para o Marco 4."
+    },
+    "Tooltip": {
+      "Types": {
+        "arma": "Arma",
+        "equipamento": "Equipamento",
+        "consumivel": "Consumível",
+        "tesouro": "Tesouro"
+      },
+      "Range": "Alcance",
+      "ArmorPenalty": "Penalidade",
+      "Execution": "Execução",
+      "Price": "Preço",
+      "NoDescription": "Sem descrição registrada.",
+      "HintEquippable": "Clique: equipar/desequipar · Botão direito: editar · Arraste para um slot ou hotbar",
+      "HintRollWeapon": "Clique: rolar ataque · Botão direito: editar",
+      "HintConsumable": "Clique: usar · Botão direito: editar · Arraste para a hotbar",
+      "HintDefault": "Clique ou botão direito: abrir ficha do item"
     }
   }
 }
