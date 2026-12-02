@@ -21,12 +21,16 @@
     "Actions": {
       "ToggleFullscreen": "Alternar tela cheia",
       "OpenClassicSheet": "Abrir ficha clássica T20",
+      "PickPortrait": "Alterar retrato",
       "PickFullBodyArt": "Escolher arte de corpo inteiro",
       "ResetFullBodyArt": "Voltar ao retrato padrão",
-      "Rest": "Descanso"
+      "Rest": "Descanso",
+      "Equip": "Equipar",
+      "Unequip": "Desequipar",
+      "ToggleView": "Alternar grade / lista"
     },
     "Header": {
-      "Level": "Nv.",
+      "Level": "Nível",
       "Race": "Raça",
       "Origin": "Origem",
       "Deity": "Divindade",
@@ -35,17 +39,49 @@
       "PM": "PM",
       "Temp": "Temp",
       "Defense": "Defesa",
-      "Movement": "Desl.",
+      "Movement": "Deslocamento",
       "SpellDC": "CD Magia",
       "Other": "Outros"
     },
-    "Stage": {
-      "EquippedTitle": "Equipado",
-      "NoEquipped": "Nenhum equipamento vestido."
+    "HeroSummary": {
+      "Attack": "Ataque",
+      "AttackBonus": "Ataque",
+      "Damage": "Dano",
+      "Critical": "Crítico",
+      "NoWeapon": "Nenhuma arma equipada",
+      "DefenseAndSaves": "Defesa e Resistências"
+    },
+    "PaperDoll": {
+      "Title": "Equipamento",
+      "MainHand": "Mão Principal",
+      "OffHand": "Mão Secundária",
+      "Armor": "Armadura",
+      "Worn": "Vestido",
+      "WornCounter": "Vestidos",
+      "QuickBelt": "Acesso Rápido",
+      "Encumbrance": "Carga",
+      "Spaces": "espaços",
+      "Encumbered": "Sobrecarregado",
+      "NormalLoad": "Normal"
+    },
+    "Inventory": {
+      "Title": "Mochila",
+      "NewItem": "Novo Item",
+      "AddItem": "Criar item",
+      "Empty": "Nenhum item nesta categoria. Arraste itens dos compêndios para cá.",
+      "Hint": "Clique: equipar/usar · Botão direito: editar",
+      "Filters": {
+        "All": "Todos os itens",
+        "Weapons": "Armas",
+        "Armor": "Armaduras e Escudos",
+        "Wearable": "Vestuário e Equipamentos",
+        "Consumables": "Consumíveis",
+        "Treasure": "Tesouros"
+      }
     },
     "Tabs": {
-      "Combat": "Combate",
       "Inventory": "Inventário",
+      "Combat": "Combate",
       "Skills": "Perícias",
       "Powers": "Poderes",
       "Spells": "Grimório",
@@ -66,7 +102,6 @@
       "NewName": "Novo Efeito"
     },
     "Milestones": {
-      "ComingM2": "Aba Inventário + Paper Doll interativo planejada para o Marco 2.",
       "ComingM3": "Aba completa planejada para o Marco 3.",
       "ComingM4": "Biografia & Diário com ProseMirror planejada para o Marco 4."
     }
