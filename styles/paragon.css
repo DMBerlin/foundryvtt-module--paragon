@@ -938,11 +938,13 @@
   position: absolute;
   inset: 0;
   background-image:
-    linear-gradient(to right, rgba(243, 215, 150, 0.14) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(243, 215, 150, 0.14) 1px, transparent 1px);
+    linear-gradient(to right, rgba(243, 215, 150, 0.16) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(243, 215, 150, 0.16) 1px, transparent 1px);
   background-size: var(--pg-grid-cell) var(--pg-grid-cell);
   /* For odd spans (1x1, 3x3), 50% places the 0px gridline exactly at center - cell/2 */
   background-position: 50% 50%;
+  -webkit-mask-image: radial-gradient(ellipse 74% 74% at 50% 50%, #000 30%, rgba(0, 0, 0, 0.32) 68%, transparent 100%);
+  mask-image: radial-gradient(ellipse 74% 74% at 50% 50%, #000 30%, rgba(0, 0, 0, 0.32) 68%, transparent 100%);
 }
 
 /* For even spans (2x2), shift by +cell/2 so a gridline passes cleanly through exact center */
