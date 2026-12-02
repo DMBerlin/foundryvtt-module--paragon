@@ -12,11 +12,25 @@
     "Keybindings": {
       "ToggleSheet": {
         "Name": "Abrir/fechar ficha Paragon",
-        "Hint": "Abre ou fecha a ficha Paragon do seu personagem vinculado (ou do token selecionado)."
+        "Hint": "Abre ou fecha a ficha Paragon do seu personagem vinculado (ou do token selecionado). Padrão: Alt+C."
       }
     },
     "Notifications": {
-      "NoCharacter": "Nenhum personagem vinculado ou selecionado para abrir a ficha Paragon."
+      "NoCharacter": "Nenhum personagem vinculado ou selecionado para abrir a ficha Paragon.",
+      "RestUnavailable": "Diálogo de descanso do Tormenta20 indisponível nesta versão.",
+      "WornLimitReached": "Limite de {limit} itens vestidos atingido. Desequipe um item antes.",
+      "NotEnoughHands": "Mãos disponíveis insuficientes para empunhar esta arma."
+    },
+    "Drop": {
+      "SelectTrainedSkills": "Escolha as perícias treinadas por este poder"
+    },
+    "Abilities": {
+      "for": "Força",
+      "des": "Destreza",
+      "con": "Constituição",
+      "int": "Inteligência",
+      "sab": "Sabedoria",
+      "car": "Carisma"
     },
     "Actions": {
       "ToggleFullscreen": "Alternar tela cheia",
@@ -27,7 +41,9 @@
       "Rest": "Descanso",
       "Equip": "Equipar",
       "Unequip": "Desequipar",
-      "ToggleView": "Alternar grade / lista"
+      "ToggleView": "Alternar grade / lista",
+      "Confirm": "Confirmar",
+      "Cancel": "Cancelar"
     },
     "Header": {
       "Level": "Nível",
@@ -47,6 +63,7 @@
       "Attack": "Ataque",
       "AttackBonus": "Ataque",
       "Damage": "Dano",
+      "BaseDamage": "Dano Base",
       "Critical": "Crítico",
       "NoWeapon": "Nenhuma arma equipada",
       "DefenseAndSaves": "Defesa e Resistências"
@@ -55,6 +72,8 @@
       "Title": "Equipamento",
       "MainHand": "Mão Principal",
       "OffHand": "Mão Secundária",
+      "TwoHands": "Duas Mãos",
+      "ExtraHand": "Mão Extra",
       "Armor": "Armadura",
       "Worn": "Vestido",
       "WornCounter": "Vestidos",
@@ -70,6 +89,8 @@
       "AddItem": "Criar item",
       "Empty": "Nenhum item nesta categoria. Arraste itens dos compêndios para cá.",
       "Hint": "Clique: equipar/usar · Botão direito: editar",
+      "TooltipQty": "Qtd",
+      "TooltipSpaces": "Espaços",
       "Filters": {
         "All": "Todos os itens",
         "Weapons": "Armas",
@@ -96,7 +117,8 @@
       "Equipped": "Equipada",
       "Effects": "Efeitos Ativos",
       "NoEffects": "Nenhum efeito ativo no personagem.",
-      "AddEffect": "Novo Efeito"
+      "AddEffect": "Novo Efeito",
+      "FromItem": "Item"
     },
     "Effects": {
       "NewName": "Novo Efeito"

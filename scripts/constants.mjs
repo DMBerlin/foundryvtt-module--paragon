@@ -30,17 +30,17 @@ export const INVENTORY_FILTERS = Object.freeze([
 export const ABILITY_KEYS = Object.freeze(["for", "des", "con", "int", "sab", "car"]);
 
 export const ABILITY_LABELS = Object.freeze({
-  for: { abbr: "FOR", full: "Força" },
-  des: { abbr: "DES", full: "Destreza" },
-  con: { abbr: "CON", full: "Constituição" },
-  int: { abbr: "INT", full: "Inteligência" },
-  sab: { abbr: "SAB", full: "Sabedoria" },
-  car: { abbr: "CAR", full: "Carisma" },
+  for: { abbr: "FOR", full: "PARAGON.Abilities.for" },
+  des: { abbr: "DES", full: "PARAGON.Abilities.des" },
+  con: { abbr: "CON", full: "PARAGON.Abilities.con" },
+  int: { abbr: "INT", full: "PARAGON.Abilities.int" },
+  sab: { abbr: "SAB", full: "PARAGON.Abilities.sab" },
+  car: { abbr: "CAR", full: "PARAGON.Abilities.car" },
 });
 
-export const COMBAT_SKILL_KEYS = Object.freeze(["inic", "perc", "fort", "ref", "von"]);
-export const SAVE_SKILL_KEYS = Object.freeze(["fort", "ref", "von"]);
+export const COMBAT_SKILL_KEYS = Object.freeze(["inic", "perc", "fort", "refl", "vont"]);
+export const SAVE_SKILL_KEYS = Object.freeze(["fort", "refl", "vont"]);
 export const INVENTORY_ITEM_TYPES = Object.freeze(["arma", "equipamento", "consumivel", "tesouro"]);
 export const MIN_GRID_CELLS = 36;
 export const QUICK_BELT_SLOTS = 5;
-export const WORN_LIMIT = 4;
+export const DEFAULT_WORN_LIMIT = 4;

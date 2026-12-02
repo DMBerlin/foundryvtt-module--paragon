@@ -2,6 +2,7 @@ import {
   ABILITY_KEYS,
   ABILITY_LABELS,
   COMBAT_SKILL_KEYS,
+  DEFAULT_WORN_LIMIT,
   DISPLAY_MODES,
   INVENTORY_FILTERS,
   INVENTORY_ITEM_TYPES,
@@ -11,7 +12,6 @@ import {
   SAVE_SKILL_KEYS,
   SETTINGS,
   TABS,
-  WORN_LIMIT,
 } from "../constants.mjs";
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
@@ -29,12 +29,16 @@ function clampPct(value, max) {
   return Math.max(0, Math.min(100, Math.round((v / m) * 100)));
 }
 
-function usesEquipmentSlots() {
+function getT20Setting(key, fallback) {
   try {
-    return Boolean(game.settings.get("tormenta20", "equipmentSlots"));
+    return game.settings.get("tormenta20", key);
   } catch {
-    return false;
+    return fallback;
   }
+}
+
+function usesEquipmentSlots() {
+  return Boolean(getT20Setting("equipmentSlots", false));
 }
 
 function isItemEquipped(item) {
@@ -53,16 +57,53 @@ function isShieldItem(item) {
   return item.type === "equipamento" && item.system?.tipo === "escudo";
 }
 
+function isHandItem(item) {
+  if (item.type === "arma") return true;
+  if (item.type === "equipamento") {
+    const slotType = item.system?.equipado2?.type;
+    if (slotType === "hand") return true;
+    return isShieldItem(item) || item.system?.tipo === "esoterico";
+  }
+  return false;
+}
+
+function isTwoHandedWeapon(item) {
+  return item.type === "arma" && item.system?.empunhadura === "duas";
+}
+
+function isAdaptableWeapon(item) {
+  return item.type === "arma" && Boolean(item.system?.propriedades?.ada);
+}
+
+function isWieldedTwoHanded(item) {
+  if (item.type !== "arma") return false;
+  if (usesEquipmentSlots()) return item.system?.equipado2?.slot === 12.1;
+  return Number(item.system?.equipado) === 2;
+}
+
+function computeStackSpaces(item) {
+  const unit = Number(item.system?.espacos) || 0;
+  const qty = Number(item.system?.qtd) || 0;
+  const total = unit * qty;
+  return Number.isInteger(total) ? total : Number(total.toFixed(2));
+}
+
 function extractWeaponStats(item) {
   const sys = item.system ?? {};
-  const attackBonus = sys.ataque !== undefined && sys.ataque !== null && sys.ataque !== ""
-    ? formatSigned(sys.ataque)
-    : "—";
+  const labels = item.labels ?? {};
+
+  const attackBonus = labels.toHit ?? "—";
   const dmgRoll = sys.rolls?.find((r) => r.type === "dano");
-  const damage = dmgRoll?.parts?.map((p) => p[0]).filter(Boolean).join(" + ") || sys.dano || "—";
+  const baseParts = dmgRoll?.parts?.map((p) => p[0]).filter(Boolean).join(" + ") || "—";
+  const adaptedDie = isAdaptableWeapon(item) && isWieldedTwoHanded(item) && dmgRoll?.adaptavel
+    ? dmgRoll.adaptavel
+    : null;
+  const damage = adaptedDie || labels.dano || baseParts;
+
   const critMargin = sys.criticoM ?? 20;
   const critMult = sys.criticoX ?? 2;
-  const critical = `${critMargin}/${critMult}x`;
+  const critical = labels.critico || `${critMargin}/${critMult}x`;
+
   return {
     attackBonus,
     damage,
@@ -82,17 +123,101 @@ function matchesInventoryFilter(item, filter) {
 }
 
 function formatItemTooltip(item) {
-  const spaces = item.espacosTotal ?? item.system?.espacos ?? 0;
+  const spaces = computeStackSpaces(item);
   const qty = item.system?.qtd ?? 1;
   const price = item.system?.preco ? ` · T$ ${item.system.preco}` : "";
-  const eq = isItemEquipped(item) ? " [Equipado]" : "";
-  return `${item.name}${eq}\nQtd: ${qty} · Espaços: ${spaces}${price}`;
+  const eq = isItemEquipped(item) ? ` [${game.i18n.localize("PARAGON.Combat.Equipped")}]` : "";
+  const qtyLabel = game.i18n.localize("PARAGON.Inventory.TooltipQty");
+  const spacesLabel = game.i18n.localize("PARAGON.Inventory.TooltipSpaces");
+  return `${item.name}${eq}\n${qtyLabel}: ${qty} · ${spacesLabel}: ${spaces}${price}`;
+}
+
+function applyTrainedSkillsToPower(itemData, pericias) {
+  itemData.effects = (itemData.effects || []).filter(
+    (e) => !e.changes?.some((c) => c.key?.startsWith("system.pericias.") && c.key?.endsWith(".treinado")),
+  );
+  for (const key of pericias) {
+    const labelKey = CONFIG.T20?.pericias?.[key]?.label || key;
+    itemData.effects.push({
+      name: game.i18n.localize(labelKey),
+      img: itemData.img,
+      disabled: false,
+      transfer: true,
+      changes: [
+        {
+          key: `system.pericias.${key}.treinado`,
+          value: true,
+          type: "override",
+          priority: 20,
+        },
+      ],
+      flags: {
+        tormenta20: { autoTrainedPericia: true },
+      },
+    });
+  }
+}
+
+async function promptSkillTrainingSelection(actor, powerName) {
+  const pericias = actor.system?.pericias || {};
+  const entries = Object.entries(pericias)
+    .map(([key, sk]) => ({
+      key,
+      label: sk?.label || game.i18n.localize(CONFIG.T20?.pericias?.[key]?.label || key),
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
+
+  if (!entries.length) return null;
+
+  const checkboxes = entries
+    .map(
+      (e) =>
+        `<label style="display:flex;align-items:center;gap:6px;padding:2px 0;">
+          <input type="checkbox" name="pericia" value="${e.key}" />
+          <span>${foundry.utils.escapeHTML(e.label)}</span>
+        </label>`,
+    )
+    .join("");
+
+  const content = `<p>${foundry.utils.escapeHTML(powerName)}</p>
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px;max-height:320px;overflow:auto;">
+      ${checkboxes}
+    </div>`;
+
+  const DialogV2 = foundry.applications.api.DialogV2;
+  const result = await DialogV2.wait({
+    window: { title: game.i18n.localize("PARAGON.Drop.SelectTrainedSkills") },
+    content,
+    buttons: [
+      {
+        action: "confirm",
+        label: game.i18n.localize("PARAGON.Actions.Confirm"),
+        default: true,
+        callback: (event, button) => {
+          const checked = [...button.form.querySelectorAll('input[name="pericia"]:checked')];
+          return checked.map((el) => el.value);
+        },
+      },
+      {
+        action: "cancel",
+        label: game.i18n.localize("PARAGON.Actions.Cancel"),
+        callback: () => false,
+      },
+    ],
+    rejectClose: false,
+  });
+
+  if (!Array.isArray(result)) return null;
+  const valid = result.filter((k) => typeof k === "string" && Object.hasOwn(pericias, k)).slice(0, 2);
+  return valid.length ? valid : null;
 }
 
 export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   #activeTab = "inventory";
   #inventoryFilter = "all";
   #inventoryView = "grid";
+  #windowedPosition = null;
+  #resizeListener = null;
 
   static DEFAULT_OPTIONS = {
     id: "paragon-sheet-{id}",
@@ -151,11 +276,197 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   static PARTS = {
     sheet: {
       template: `modules/${MODULE_ID}/templates/paragon-sheet.hbs`,
+      scrollable: [
+        ".paragon-col-hero",
+        ".paragon-col-stage",
+        ".paragon-bag-viewport",
+        ".paragon-combat-layout",
+      ],
     },
   };
 
   get title() {
     return this.document?.name || "Paragon";
+  }
+
+  /** Preserve windowed bounds and prevent fullscreen from burying dialogs or covering sidebar tabs. */
+  applyDisplayMode(mode) {
+    if (!this.element) return;
+    const prev = this.element.dataset.displayMode;
+    if (mode === DISPLAY_MODES.FULLSCREEN && prev !== DISPLAY_MODES.FULLSCREEN) {
+      this.#windowedPosition = { ...this.position };
+    }
+    this.element.dataset.displayMode = mode;
+    if (mode === DISPLAY_MODES.FULLSCREEN) {
+      this.element.style.zIndex = "95";
+      this.updateFullscreenBounds();
+    } else if (prev === DISPLAY_MODES.FULLSCREEN) {
+      this.element.style.zIndex = "";
+      this.element.style.removeProperty("--pg-fullscreen-right");
+      if (this.#windowedPosition) {
+        this.setPosition(this.#windowedPosition);
+        this.#windowedPosition = null;
+      }
+      super.bringToFront();
+    }
+  }
+
+  updateFullscreenBounds() {
+    if (!this.element) return;
+    const mode = this.element.dataset.displayMode;
+    if (mode !== DISPLAY_MODES.FULLSCREEN) return;
+    const sidebar = document.getElementById("sidebar");
+    const rightOffset = sidebar ? Math.max(0, Math.round(window.innerWidth - sidebar.getBoundingClientRect().left)) : 0;
+    this.element.style.setProperty("--pg-fullscreen-right", `${rightOffset}px`);
+  }
+
+  bringToFront() {
+    const mode = game.settings.get(MODULE_ID, SETTINGS.DISPLAY_MODE) || DISPLAY_MODES.WINDOWED;
+    if (mode === DISPLAY_MODES.FULLSCREEN) {
+      if (this.element) this.element.style.zIndex = "95";
+      return;
+    }
+    return super.bringToFront();
+  }
+
+  setPosition(position = {}) {
+    const mode = game.settings.get(MODULE_ID, SETTINGS.DISPLAY_MODE) || DISPLAY_MODES.WINDOWED;
+    if (mode === DISPLAY_MODES.FULLSCREEN && this.element?.dataset.displayMode === DISPLAY_MODES.FULLSCREEN) {
+      return this.position;
+    }
+    return super.setPosition(position);
+  }
+
+  async _onClose(options) {
+    if (this.#resizeListener) {
+      window.removeEventListener("resize", this.#resizeListener);
+      this.#resizeListener = null;
+    }
+    return super._onClose(options);
+  }
+
+  /** Save only the changed field, rejecting invalid numeric edits instead of coercing to 0. */
+  async _onChangeForm(formConfig, event) {
+    const target = event?.target;
+    if (!target || !target.name || target.disabled) return;
+    if (!this.isEditable) return;
+
+    if (target.validity?.badInput) {
+      target.reportValidity?.();
+      return;
+    }
+
+    let value;
+    if (target.type === "checkbox") {
+      value = target.checked;
+    } else if (target.type === "number") {
+      if (target.value.trim() === "") {
+        value = 0;
+      } else {
+        value = Number(target.value);
+        if (!Number.isFinite(value)) {
+          target.reportValidity?.();
+          return;
+        }
+      }
+    } else {
+      value = target.value;
+    }
+
+    try {
+      await this.document.update({ [target.name]: value });
+    } catch (err) {
+      ui.notifications?.error(err?.message || String(err));
+      this.render();
+    }
+  }
+
+  /** Shared T20 1.6.7 import routine for both single-item and folder drops. */
+  async #importDroppedItems(items) {
+    const actor = this.document;
+    const unsupported = new Set(["base"]);
+    const toCreate = [];
+
+    for (const rawItem of items) {
+      if (!rawItem) continue;
+      const item = typeof rawItem.toObject === "function"
+        ? rawItem
+        : rawItem.uuid && typeof fromUuid === "function"
+          ? await fromUuid(rawItem.uuid)
+          : null;
+      if (!item || typeof item.toObject !== "function" || unsupported.has(item.type)) continue;
+
+      const itemData = item.pack && game.items?.fromCompendium
+        ? game.items.fromCompendium(item, { clearFolder: true })
+        : item.toObject();
+
+      if (itemData.type === "classe") {
+        if (!actor.getFlag("tormenta20", "lvlconfig")) {
+          await actor.setFlag("tormenta20", "lvlconfig", { manual: false });
+        }
+        const existing = actor.itemTypes.classe?.find((c) => c.name === itemData.name);
+        if (existing) {
+          const priorLevel = Number(existing.system?.niveis) || 0;
+          const totalLevel = Number(actor.system?.attributes?.nivel?.value) || 0;
+          const nextLevel = Math.min(priorLevel + 1, 20 + priorLevel - totalLevel);
+          await existing.update({ "system.niveis": nextLevel });
+          continue;
+        }
+        if (!actor.itemTypes.classe?.length && !toCreate.some((i) => i.type === "classe")) {
+          itemData.system = itemData.system ?? {};
+          itemData.system.inicial = true;
+        }
+        toCreate.push(itemData);
+      } else if (itemData.type === "race") {
+        const existingRace = actor.itemTypes.race?.[0];
+        if (existingRace) await existingRace.delete();
+        toCreate.push(itemData);
+      } else if (itemData.type === "consumivel") {
+        const existing = actor.itemTypes.consumivel?.find((c) => c.name === itemData.name);
+        if (existing) {
+          const addQty = Number(itemData.system?.qtd) || 1;
+          await existing.update({ "system.qtd": (Number(existing.system?.qtd) || 0) + addQty });
+          continue;
+        }
+        toCreate.push(itemData);
+      } else if (itemData.type === "magia") {
+        const castAttr = actor.system?.attributes?.conjuracao;
+        if (castAttr) {
+          foundry.utils.setProperty(itemData, "system.resistencia.atributo", castAttr);
+        }
+        toCreate.push(itemData);
+      } else if (itemData.type === "poder") {
+        const tags = itemData.system?.automationtags ?? [];
+        if (tags.includes("pericia")) {
+          const selected = await promptSkillTrainingSelection(actor, itemData.name);
+          if (!Array.isArray(selected) || !selected.length) continue;
+          applyTrainedSkillsToPower(itemData, selected);
+        }
+        toCreate.push(itemData);
+      } else {
+        toCreate.push(itemData);
+      }
+    }
+
+    if (!toCreate.length) return [];
+    return actor.createEmbeddedDocuments("Item", toCreate);
+  }
+
+  async _onDropItem(event, item) {
+    if (!this.isEditable || !item) return null;
+    // Backpack is sorted by equipped/alphabetical; ignore same-actor sort drops
+    if (item.parent?.uuid === this.document.uuid) return null;
+    return this.#importDroppedItems([item]);
+  }
+
+  async _onDropFolder(event, folder) {
+    if (!this.isEditable || !folder || folder.type !== "Item") return null;
+    let items = folder.contents ?? [];
+    if (folder.pack) {
+      const pack = game.packs?.get(folder.pack);
+      if (pack) items = await pack.getDocuments({ folder: folder.id });
+    }
+    return this.#importDroppedItems(items);
   }
 
   async _prepareContext(options) {
@@ -164,34 +475,48 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const system = actor.system ?? {};
     const displayMode = game.settings.get(MODULE_ID, SETTINGS.DISPLAY_MODE) || DISPLAY_MODES.WINDOWED;
     const customArt = actor.getFlag(MODULE_ID, "fullBodyArt") || "";
+    const slotMode = usesEquipmentSlots();
 
+    const manualResources = Boolean(actor.getFlag("tormenta20", "lvlconfig")?.manual);
     const pv = system.attributes?.pv ?? { value: 0, max: 0, temp: 0 };
     const pm = system.attributes?.pm ?? { value: 0, max: 0, temp: 0 };
     const defesa = system.attributes?.defesa ?? { value: 10, atributo: "des", outros: 0 };
-    const movementWalk = system.attributes?.movement?.walk ?? 9;
-    const spellDC = system.attributes?.cd ?? null;
 
-    const cargaRaw = system.attributes?.carga ?? { value: 0, limit: 10, max: 20, pct: 0, encumbered: false };
+    const walkRaw = system.attributes?.movement?.walk;
+    const movementWalk = typeof walkRaw === "object" && walkRaw !== null ? walkRaw.value ?? 9 : walkRaw ?? 9;
+    const movementUnit = system.attributes?.movement?.unit || "m";
+
+    const hasSpells = (actor.itemTypes.magia?.length ?? 0) > 0;
+    const castAttrKey = system.attributes?.conjuracao;
+    const castAttrMod = castAttrKey ? Number(system.atributos?.[castAttrKey]?.value) || 0 : 0;
+    const baseDC = Number(system.attributes?.cd) || 0;
+    const spellDC = hasSpells && baseDC > 0 ? baseDC + castAttrMod : null;
+
+    const carryWeightEnabled = Boolean(getT20Setting("carryWeight", true));
+    const cargaRaw = system.attributes?.carga ?? { value: 0, limit: 0, max: 0, pct: 0, encumbered: false };
     const carga = {
+      enabled: carryWeightEnabled && Number(cargaRaw.max) > 0,
       value: Number(cargaRaw.value) || 0,
-      limit: Number(cargaRaw.limit) || 10,
-      max: Number(cargaRaw.max) || 20,
+      limit: Number(cargaRaw.limit) || 0,
+      max: Number(cargaRaw.max) || 0,
       pct: Math.max(0, Math.min(100, Number(cargaRaw.pct) || clampPct(cargaRaw.value, cargaRaw.max))),
       encumbered: Boolean(cargaRaw.encumbered),
     };
 
     const dinheiro = {
+      tl: Number(system.dinheiro?.tl) || 0,
       to: Number(system.dinheiro?.to) || 0,
       tp: Number(system.dinheiro?.tp) || 0,
       tc: Number(system.dinheiro?.tc) || 0,
     };
+    const showPlatinum = Boolean(actor.getFlag("tormenta20", "sheet.mostrarPlatina")) || dinheiro.tl > 0;
 
     const abilities = ABILITY_KEYS.map((key) => {
       const atr = system.atributos?.[key] ?? { value: 0, base: 0 };
       return {
         key,
         abbr: ABILITY_LABELS[key].abbr,
-        full: ABILITY_LABELS[key].full,
+        full: game.i18n.localize(ABILITY_LABELS[key].full),
         value: atr.value ?? 0,
         signed: formatSigned(atr.value ?? 0),
         base: atr.base ?? 0,
@@ -213,8 +538,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const saveSkills = SAVE_SKILL_KEYS.map(mapSkill).filter(Boolean);
     const combatSkills = COMBAT_SKILL_KEYS.map(mapSkill).filter(Boolean);
 
-    const weapons = actor.items
-      .filter((i) => i.type === "arma")
+    const weapons = (actor.itemTypes.arma ?? [])
       .map((item) => {
         const stats = extractWeaponStats(item);
         return {
@@ -228,24 +552,67 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       })
       .sort((a, b) => Number(b.equipped) - Number(a.equipped) || a.name.localeCompare(b.name, "pt-BR"));
 
-    // Paper Doll slots (T20 JDA rules: Main Hand, Off Hand / Shield, Armor, 4 Worn items)
-    const equippedWeapons = actor.items.filter((i) => i.type === "arma" && isItemEquipped(i));
-    const equippedShield = actor.items.find((i) => isShieldItem(i) && isItemEquipped(i)) || null;
-    const equippedArmor = actor.items.find((i) => isArmorItem(i) && isItemEquipped(i)) || null;
-    const wornGear = actor.items.filter(
-      (i) => i.type === "equipamento" && !isArmorItem(i) && !isShieldItem(i) && isItemEquipped(i),
-    );
+    // Paper Doll decoding (respects limiteEmpunhado & limiteVestido, normalized to whole slots)
+    const rawHandLimit = Math.floor(Number(system.equipamentos?.limiteEmpunhado));
+    const handLimit = Number.isFinite(rawHandLimit) && rawHandLimit >= 1 ? rawHandLimit : 2;
+    const rawWornLimit = Math.floor(Number(system.equipamentos?.limiteVestido));
+    const wornLimit = Number.isFinite(rawWornLimit) && rawWornLimit >= 1 ? rawWornLimit : DEFAULT_WORN_LIMIT;
+    let handItems = Array(handLimit).fill(null);
+    let twoHandedOccupied = false;
+    let equippedArmor = null;
+    let wornGear = [];
 
-    const mainHandItem = equippedWeapons[0] || null;
-    const offHandItem = equippedShield || equippedWeapons[1] || null;
-    const featuredWeapon = mainHandItem
+    if (slotMode) {
+      const allEquippable = actor.items.filter((i) => ["arma", "equipamento"].includes(i.type));
+      const twoHandItem = handLimit >= 2
+        ? allEquippable.find((i) => i.system?.equipado2?.slot === 12.1) || null
+        : null;
+      if (twoHandItem) {
+        handItems[0] = twoHandItem;
+        handItems[1] = twoHandItem;
+        twoHandedOccupied = true;
+      } else {
+        for (let h = 1; h <= handLimit; h++) {
+          handItems[h - 1] = allEquippable.find((i) => i.system?.equipado2?.slot === h + 0.1) || null;
+        }
+      }
+      const bodyItems = allEquippable
+        .filter((i) => {
+          const s = Number(i.system?.equipado2?.slot) || 0;
+          return s > 0 && Math.round((s % 1) * 10) === 2;
+        })
+        .sort((a, b) => (a.system.equipado2.slot ?? 0) - (b.system.equipado2.slot ?? 0));
+      equippedArmor = bodyItems.find((i) => isArmorItem(i)) || null;
+      wornGear = bodyItems.filter((i) => i.id !== equippedArmor?.id);
+    } else {
+      const equippedWeapons = (actor.itemTypes.arma ?? []).filter((i) => isItemEquipped(i));
+      const equippedShield = (actor.itemTypes.equipamento ?? []).find((i) => isShieldItem(i) && isItemEquipped(i)) || null;
+      equippedArmor = (actor.itemTypes.equipamento ?? []).find((i) => isArmorItem(i) && isItemEquipped(i)) || null;
+      wornGear = (actor.itemTypes.equipamento ?? []).filter(
+        (i) => !isArmorItem(i) && !isShieldItem(i) && isItemEquipped(i),
+      );
+      handItems[0] = equippedWeapons[0] || null;
+      if (handLimit >= 2) {
+        if (handItems[0] && Number(handItems[0].system?.equipado) === 2) {
+          handItems[1] = handItems[0];
+          twoHandedOccupied = true;
+        } else {
+          handItems[1] = equippedShield || equippedWeapons[1] || null;
+        }
+      }
+    }
+
+    const mainHandItem = handItems[0] || null;
+    const offHandItem = handLimit >= 2 ? handItems[1] || null : null;
+    const featuredWeapon = mainHandItem && mainHandItem.type === "arma"
       ? { id: mainHandItem.id, name: mainHandItem.name, img: mainHandItem.img, ...extractWeaponStats(mainHandItem) }
-      : weapons[0] || null;
+      : null;
 
-    const toSlot = (slotKey, labelKey, icon, item) => ({
+    const toSlot = (slotKey, labelKey, icon, item, extra = {}) => ({
       slotKey,
       label: game.i18n.localize(labelKey),
       icon,
+      ...extra,
       item: item
         ? {
             id: item.id,
@@ -258,20 +625,25 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     });
 
     const leftSlots = [
-      toSlot("mainHand", "PARAGON.PaperDoll.MainHand", "fa-solid fa-sword", mainHandItem),
-      toSlot("offHand", "PARAGON.PaperDoll.OffHand", "fa-solid fa-shield", offHandItem),
+      toSlot("mainHand", twoHandedOccupied ? "PARAGON.PaperDoll.TwoHands" : "PARAGON.PaperDoll.MainHand", "fa-solid fa-sword", mainHandItem),
+      ...(handLimit >= 2
+        ? [toSlot("offHand", "PARAGON.PaperDoll.OffHand", "fa-solid fa-shield", offHandItem, { mirrored: twoHandedOccupied })]
+        : []),
+      ...handItems.slice(2).map((extraItem, idx) =>
+        toSlot(`hand-${idx + 3}`, "PARAGON.PaperDoll.ExtraHand", "fa-solid fa-hand", extraItem),
+      ),
       toSlot("armor", "PARAGON.PaperDoll.Armor", "fa-solid fa-shirt", equippedArmor),
     ];
 
-    const rightSlots = Array.from({ length: WORN_LIMIT }, (_, idx) =>
+    const rightSlotCount = Math.max(wornLimit, wornGear.length);
+    const rightSlots = Array.from({ length: rightSlotCount }, (_, idx) =>
       toSlot(`worn-${idx + 1}`, "PARAGON.PaperDoll.Worn", "fa-solid fa-ring", wornGear[idx] || null),
     );
 
     const wornCount = (equippedArmor ? 1 : 0) + wornGear.length;
 
-    // Quick Belt (5 slots of consumables)
-    const consumables = actor.items
-      .filter((i) => i.type === "consumivel")
+    const consumables = (actor.itemTypes.consumivel ?? [])
+      .slice()
       .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
     const quickBelt = Array.from({ length: QUICK_BELT_SLOTS }, (_, idx) => {
       const item = consumables[idx] || null;
@@ -289,7 +661,6 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       };
     });
 
-    // Inventory Grid & List
     const allInventory = actor.items
       .filter((i) => INVENTORY_ITEM_TYPES.includes(i.type))
       .sort((a, b) => Number(isItemEquipped(b)) - Number(isItemEquipped(a)) || a.name.localeCompare(b.name, "pt-BR"));
@@ -303,7 +674,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         type: item.type,
         qty: item.system?.qtd ?? 1,
         showQty: (item.system?.qtd ?? 1) > 1 || item.type === "consumivel",
-        spaces: item.espacosTotal ?? item.system?.espacos ?? 0,
+        spaces: computeStackSpaces(item),
         equipped: isItemEquipped(item),
         equippable: ["arma", "equipamento"].includes(item.type),
         consumable: item.type === "consumivel",
@@ -318,16 +689,20 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       active: f.id === this.#inventoryFilter,
     }));
 
-    const effects = actor.effects.contents
+    const effects = [...actor.allApplicableEffects()]
       .map((ef) => ({
         id: ef.id,
+        uuid: ef.uuid,
         name: ef.name,
         img: ef.img || "icons/svg/aura.svg",
         disabled: Boolean(ef.disabled),
+        fromItem: ef.parent?.documentName === "Item",
+        sourceName: ef.parent?.documentName === "Item" ? ef.parent.name : null,
       }))
       .sort((a, b) => Number(a.disabled) - Number(b.disabled) || a.name.localeCompare(b.name, "pt-BR"));
 
-    const classesSummary = (actor.classes ?? []).map((cls) => ({
+    const raceItem = actor.itemTypes.race?.[0] || null;
+    const classesSummary = (actor.itemTypes.classe ?? []).map((cls) => ({
       id: cls.id,
       name: cls.name,
       level: cls.system?.niveis ?? 1,
@@ -336,8 +711,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const counts = {
       inventory: allInventory.length,
       skills: Object.keys(system.pericias ?? {}).length,
-      powers: actor.items.filter((i) => i.type === "poder").length,
-      spells: actor.items.filter((i) => i.type === "magia").length,
+      powers: actor.itemTypes.poder?.length ?? 0,
+      spells: actor.itemTypes.magia?.length ?? 0,
     };
 
     const tabs = TABS.map((t) => ({
@@ -346,21 +721,22 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       count: counts[t.id] ?? null,
     }));
 
-    const defenseAbilityOptions = [
-      { value: "", label: "—" },
-      ...ABILITY_KEYS.map((k) => ({ value: k, label: ABILITY_LABELS[k].abbr })),
-    ];
+    const defenseAbilityOptions = ABILITY_KEYS.map((k) => ({
+      value: k,
+      label: ABILITY_LABELS[k].abbr,
+    }));
 
     return {
       ...context,
       actor,
       system,
       editable: this.isEditable,
+      manualResources,
       displayMode,
       isFullscreen: displayMode === DISPLAY_MODES.FULLSCREEN,
       fullBodyArt: customArt || actor.img,
       hasCustomArt: Boolean(customArt),
-      race: actor.race ? { id: actor.race.id, name: actor.race.name } : null,
+      race: raceItem ? { id: raceItem.id, name: raceItem.name } : null,
       classesSummary,
       level: system.attributes?.nivel?.value ?? 1,
       pv: { ...pv, pct: clampPct(pv.value, pv.max) },
@@ -368,20 +744,24 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       defesa,
       defenseAbilityOptions,
       movementWalk,
+      movementUnit,
       spellDC,
       carga,
       dinheiro,
+      showPlatinum,
       abilities,
       saveSkills,
       combatSkills,
       weapons,
       featuredWeapon,
-      offHandPreview: offHandItem ? { id: offHandItem.id, name: offHandItem.name, img: offHandItem.img } : null,
+      offHandPreview: offHandItem && !twoHandedOccupied
+        ? { id: offHandItem.id, name: offHandItem.name, img: offHandItem.img }
+        : null,
       leftSlots,
       rightSlots,
       wornCount,
-      wornLimit: WORN_LIMIT,
-      wornOverLimit: wornCount > WORN_LIMIT,
+      wornLimit,
+      wornOverLimit: wornCount > wornLimit,
       quickBelt,
       inventoryFilters,
       inventoryView: this.#inventoryView,
@@ -394,16 +774,21 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     };
   }
 
-  _onRender(context, options) {
-    super._onRender(context, options);
+  async _onRender(context, options) {
+    await super._onRender(context, options);
     const displayMode = game.settings.get(MODULE_ID, SETTINGS.DISPLAY_MODE) || DISPLAY_MODES.WINDOWED;
-    this.element.dataset.displayMode = displayMode;
     this.element.dataset.theme = "clay-ember";
+    this.applyDisplayMode(displayMode);
 
-    // Right-click on any item card/slot opens its item sheet
+    if (!this.#resizeListener) {
+      this.#resizeListener = () => this.updateFullscreenBounds();
+      window.addEventListener("resize", this.#resizeListener);
+    }
+
     this.element.querySelectorAll("[data-item-id]").forEach((el) => {
       el.addEventListener("contextmenu", (ev) => {
         ev.preventDefault();
+        ev.stopPropagation();
         const item = this.document.items.get(el.dataset.itemId);
         item?.sheet?.render(true);
       });
@@ -417,6 +802,10 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   }
 
   static async #onOpenClassicSheet() {
+    if (this.document.sheet && !(this.document.sheet instanceof ParagonCharacterSheet)) {
+      this.document.sheet.render(true);
+      return;
+    }
     const sheetClasses = CONFIG.Actor?.sheetClasses?.character ?? {};
     const fallback = Object.values(sheetClasses).find((s) => !s.id?.startsWith(`${MODULE_ID}.`));
     if (!fallback?.cls) return;
@@ -491,20 +880,141 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     await item.roll({ event });
   }
 
+  /** Native-faithful T20 1.6.7 equip toggle respecting slot limits & Adaptável cycling. */
   static async #onToggleEquip(event, target) {
     if (!this.isEditable) return;
     const itemId = target.closest("[data-item-id]")?.dataset.itemId;
     const item = this.document.items.get(itemId);
     if (!item || !["arma", "equipamento"].includes(item.type)) return;
 
-    const nextEquipped = !isItemEquipped(item);
-    const updateData = {
-      "system.equipado": item.type === "arma" ? nextEquipped : nextEquipped ? 1 : 0,
-    };
-    if (item.system?.equipado2) {
-      updateData["system.equipado2.slot"] = nextEquipped ? 1 : 0;
+    const actor = this.document;
+    const currentlyEquipped = isItemEquipped(item);
+    const updates = [];
+
+    if (usesEquipmentSlots()) {
+      const rawHandLimit = Math.floor(Number(actor.system?.equipamentos?.limiteEmpunhado));
+      const handLimit = Number.isFinite(rawHandLimit) && rawHandLimit >= 1 ? rawHandLimit : 2;
+      const rawWornLimit = Math.floor(Number(actor.system?.equipamentos?.limiteVestido));
+      const wornLimit = Number.isFinite(rawWornLimit) && rawWornLimit >= 1 ? rawWornLimit : DEFAULT_WORN_LIMIT;
+      const allEquippable = actor.items.filter((i) => ["arma", "equipamento"].includes(i.type));
+
+      // Adaptável weapon cycles: unequipped -> 1 hand (1.1) -> 2 hands (12.1, only if handLimit >= 2) -> unequipped
+      if (currentlyEquipped && isAdaptableWeapon(item) && handLimit >= 2 && item.system?.equipado2?.slot !== 12.1) {
+        for (const other of allEquippable) {
+          if (other.id !== item.id && [1.1, 2.1, 12.1].includes(other.system?.equipado2?.slot)) {
+            updates.push({
+              _id: other.id,
+              "system.equipado2.slot": 0,
+              "system.equipado": other.type === "arma" ? 0 : false,
+            });
+          }
+        }
+        updates.push({ _id: item.id, "system.equipado2.slot": 12.1, "system.equipado": 2 });
+      } else if (currentlyEquipped) {
+        updates.push({
+          _id: item.id,
+          "system.equipado2.slot": 0,
+          "system.equipado": item.type === "arma" ? 0 : false,
+        });
+      } else if (isHandItem(item)) {
+        const twoHanded = isTwoHandedWeapon(item);
+        if (twoHanded && handLimit < 2) {
+          ui.notifications?.warn(game.i18n.localize("PARAGON.Notifications.NotEnoughHands"));
+          return;
+        }
+        let targetSlot;
+        let conflictingSlots = [];
+
+        if (twoHanded) {
+          targetSlot = 12.1;
+          conflictingSlots = [1.1, 2.1, 12.1];
+        } else {
+          const occupied = new Set(allEquippable.map((i) => i.system?.equipado2?.slot));
+          const allHandSlots = Array.from({ length: handLimit }, (_, idx) => idx + 1.1);
+          const preferredOrder = isShieldItem(item) && handLimit >= 2
+            ? [2.1, 1.1, ...allHandSlots.slice(2)]
+            : allHandSlots;
+          const freeSlot = preferredOrder.find((s) => !occupied.has(s));
+          targetSlot = freeSlot ?? preferredOrder[0];
+          conflictingSlots = [targetSlot, 12.1];
+        }
+
+        for (const other of allEquippable) {
+          if (other.id !== item.id && conflictingSlots.includes(other.system?.equipado2?.slot)) {
+            updates.push({
+              _id: other.id,
+              "system.equipado2.slot": 0,
+              "system.equipado": other.type === "arma" ? 0 : false,
+            });
+          }
+        }
+        updates.push({
+          _id: item.id,
+          "system.equipado2.slot": targetSlot,
+          "system.equipado": item.type === "arma" ? (twoHanded ? 2 : 1) : true,
+        });
+      } else {
+        // Body / Worn slot (n.2), strictly bounded by limiteVestido
+        const allEquip = actor.itemTypes.equipamento ?? [];
+        if (isArmorItem(item)) {
+          for (const other of allEquip) {
+            if (other.id !== item.id && isArmorItem(other) && Number(other.system?.equipado2?.slot) > 0) {
+              updates.push({ _id: other.id, "system.equipado2.slot": 0, "system.equipado": false });
+            }
+          }
+        }
+        const usedBodyIndices = new Set(
+          allEquip
+            .filter((i) => !updates.some((u) => u._id === i.id) && Number(i.system?.equipado2?.slot) > 0)
+            .filter((i) => Math.round(((Number(i.system.equipado2.slot) || 0) % 1) * 10) === 2)
+            .map((i) => Math.floor(i.system.equipado2.slot)),
+        );
+        let nextIndex = null;
+        for (let idx = 1; idx <= wornLimit; idx++) {
+          if (!usedBodyIndices.has(idx)) {
+            nextIndex = idx;
+            break;
+          }
+        }
+        if (nextIndex === null) {
+          ui.notifications?.warn(
+            game.i18n.format("PARAGON.Notifications.WornLimitReached", { limit: wornLimit }),
+          );
+          return;
+        }
+        updates.push({
+          _id: item.id,
+          "system.equipado2.slot": nextIndex + 0.2,
+          "system.equipado": true,
+        });
+      }
+    } else if (item.type === "arma") {
+      // Legacy weapon cycle: Adaptável cycles 0 -> 1 -> 2 -> 0; others toggle 0 <-> 1 (or 2 for duas mãos)
+      const currentStep = Number(item.system?.equipado) || 0;
+      let nextStep;
+      if (isAdaptableWeapon(item)) {
+        nextStep = currentStep === 0 ? 1 : currentStep === 1 ? 2 : 0;
+      } else {
+        nextStep = currentlyEquipped ? 0 : isTwoHandedWeapon(item) ? 2 : 1;
+      }
+      updates.push({ _id: item.id, "system.equipado": nextStep });
+    } else {
+      const nextEquipped = !currentlyEquipped;
+      updates.push({ _id: item.id, "system.equipado": nextEquipped });
+      const exclusive = ["leve", "pesada", "escudo"];
+      if (nextEquipped && exclusive.includes(item.system?.tipo)) {
+        for (const other of actor.itemTypes.equipamento ?? []) {
+          if (other.id === item.id || !other.system?.equipado) continue;
+          const sameKind = other.system?.tipo === item.system?.tipo;
+          const bothArmor = isArmorItem(other) && isArmorItem(item);
+          if (sameKind || bothArmor) {
+            updates.push({ _id: other.id, "system.equipado": false });
+          }
+        }
+      }
     }
-    await item.update(updateData);
+
+    if (updates.length) await actor.updateEmbeddedDocuments("Item", updates);
   }
 
   static async #onActivateInventoryItem(event, target) {
@@ -534,31 +1044,35 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const itemId = target.closest("[data-item-id]")?.dataset.itemId;
     const item = this.document.items.get(itemId);
     if (!item) return;
-    await item.delete();
+    if (typeof item.deleteDialog === "function") {
+      await item.deleteDialog();
+    } else {
+      await item.delete();
+    }
   }
 
   static async #onCreateItem() {
     if (!this.isEditable) return;
-    const typeMap = {
-      arma: "arma",
-      armor: "equipamento",
-      wearable: "equipamento",
-      consumivel: "consumivel",
-      tesouro: "tesouro",
-      all: "equipamento",
+    const filterConfigs = {
+      arma: { type: "arma" },
+      armor: { type: "equipamento", system: { tipo: "leve" } },
+      wearable: { type: "equipamento", system: { tipo: "acessorio" } },
+      consumivel: { type: "consumivel" },
+      tesouro: { type: "tesouro" },
+      all: { type: "equipamento", system: { tipo: "acessorio" } },
     };
-    const type = typeMap[this.#inventoryFilter] || "equipamento";
+    const cfg = filterConfigs[this.#inventoryFilter] || filterConfigs.all;
     const [created] = await this.document.createEmbeddedDocuments("Item", [
       {
         name: game.i18n.localize("PARAGON.Inventory.NewItem"),
-        type,
+        ...cfg,
       },
     ]);
     created?.sheet?.render(true);
   }
 
   static #onOpenRace() {
-    this.document.race?.sheet?.render(true);
+    this.document.itemTypes.race?.[0]?.sheet?.render(true);
   }
 
   static async #onAdjustResource(event, target) {
@@ -566,10 +1080,30 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const resource = target.dataset.resource;
     const delta = Number(target.dataset.delta) || 0;
     if (!["pv", "pm"].includes(resource) || !delta) return;
-    const current = Number(this.document.system?.attributes?.[resource]?.value) || 0;
-    const max = Number(this.document.system?.attributes?.[resource]?.max) || 0;
-    const next = Math.max(0, max > 0 ? Math.min(max, current + delta) : current + delta);
-    await this.document.update({ [`system.attributes.${resource}.value`]: next });
+
+    if (resource === "pv") {
+      await this.document.modifyTokenAttribute("attributes.pv", delta, true, true);
+      return;
+    }
+    // Update PM directly without spamming chat cards: deduct temp PM first on spend, clamp to [0, max]
+    const pm = this.document.system?.attributes?.pm ?? {};
+    const current = Number(pm.value) || 0;
+    const temp = Math.max(0, Number(pm.temp) || 0);
+    const max = Math.max(0, Number(pm.max) || 0);
+
+    if (delta < 0) {
+      const spend = Math.abs(delta);
+      const fromTemp = Math.min(temp, spend);
+      const remaining = spend - fromTemp;
+      await this.document.update({
+        "system.attributes.pm.temp": temp - fromTemp,
+        "system.attributes.pm.value": Math.max(0, Math.min(max, current - remaining)),
+      });
+    } else {
+      await this.document.update({
+        "system.attributes.pm.value": Math.max(0, Math.min(max, current + delta)),
+      });
+    }
   }
 
   static async #onOpenRest() {
@@ -578,22 +1112,20 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       await RestDialog.create([this.document]);
       return;
     }
-    if (typeof this.document.descanso === "function") {
-      await this.document.descanso();
-    }
+    ui.notifications?.warn(game.i18n.localize("PARAGON.Notifications.RestUnavailable"));
   }
 
   static async #onToggleEffect(event, target) {
     if (!this.isEditable) return;
-    const effectId = target.closest("[data-effect-id]")?.dataset.effectId;
-    const effect = this.document.effects.get(effectId);
-    if (!effect) return;
+    const effectUuid = target.closest("[data-effect-uuid]")?.dataset.effectUuid;
+    const effect = effectUuid ? await fromUuid(effectUuid) : null;
+    if (!effect || !effect.isOwner) return;
     await effect.update({ disabled: !effect.disabled });
   }
 
-  static #onEditEffect(event, target) {
-    const effectId = target.closest("[data-effect-id]")?.dataset.effectId;
-    const effect = this.document.effects.get(effectId);
+  static async #onEditEffect(event, target) {
+    const effectUuid = target.closest("[data-effect-uuid]")?.dataset.effectUuid;
+    const effect = effectUuid ? await fromUuid(effectUuid) : null;
     effect?.sheet?.render(true);
   }
 

@@ -9,7 +9,7 @@ function toggleOwnCharacterSheet() {
   }
 
   const existing = [...foundry.applications.instances.values()].find(
-    (app) => app instanceof ParagonCharacterSheet && app.document?.id === actor.id,
+    (app) => app instanceof ParagonCharacterSheet && app.document?.uuid === actor.uuid,
   );
   if (existing) {
     existing.close();
@@ -24,6 +24,15 @@ function toggleOwnCharacterSheet() {
   return true;
 }
 
+function syncOpenSheetsDisplayMode(mode) {
+  for (const app of foundry.applications.instances.values()) {
+    if (app instanceof ParagonCharacterSheet) {
+      app.applyDisplayMode(mode);
+      app.render();
+    }
+  }
+}
+
 Hooks.once("init", () => {
   game.settings.register(MODULE_ID, SETTINGS.DISPLAY_MODE, {
     name: "PARAGON.Settings.DisplayMode.Name",
@@ -36,19 +45,13 @@ Hooks.once("init", () => {
       [DISPLAY_MODES.FULLSCREEN]: "PARAGON.Settings.DisplayMode.Fullscreen",
     },
     default: DISPLAY_MODES.WINDOWED,
-    onChange: (value) => {
-      for (const app of foundry.applications.instances.values()) {
-        if (app instanceof ParagonCharacterSheet && app.element) {
-          app.element.dataset.displayMode = value;
-        }
-      }
-    },
+    onChange: (value) => syncOpenSheetsDisplayMode(value),
   });
 
   game.keybindings.register(MODULE_ID, "toggleSheet", {
     name: "PARAGON.Keybindings.ToggleSheet.Name",
     hint: "PARAGON.Keybindings.ToggleSheet.Hint",
-    editable: [{ key: "KeyC" }],
+    editable: [{ key: "KeyC", modifiers: ["Alt"] }],
     onDown: () => toggleOwnCharacterSheet(),
   });
 
@@ -57,4 +60,12 @@ Hooks.once("init", () => {
     makeDefault: false,
     label: "PARAGON.SheetLabel",
   });
+});
+
+Hooks.on("collapseSidebar", () => {
+  for (const app of foundry.applications.instances.values()) {
+    if (app instanceof ParagonCharacterSheet) {
+      app.updateFullscreenBounds();
+    }
+  }
 });

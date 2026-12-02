@@ -33,15 +33,33 @@
   font-family: var(--pg-font-body);
 }
 
-.paragon-app[data-display-mode="fullscreen"] {
+/* Fullscreen leaves exact room for Foundry's sidebar (measured dynamically) and respects minimize */
+.paragon-app[data-display-mode="fullscreen"]:not(.minimized) {
   position: fixed !important;
-  inset: 0 !important;
-  width: 100vw !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  right: var(--pg-fullscreen-right, 0px) !important;
+  width: auto !important;
   height: 100vh !important;
   max-width: none !important;
   max-height: none !important;
   border-radius: 0;
   border: none;
+  border-right: 1px solid var(--pg-border);
+}
+
+.paragon-app[data-display-mode="fullscreen"] .window-resize-handle {
+  display: none;
+}
+
+.paragon-app[data-display-mode="fullscreen"] .window-header {
+  cursor: default;
+}
+
+.paragon-app :focus-visible {
+  outline: 2px solid var(--pg-accent);
+  outline-offset: 1px;
 }
 
 .paragon-app .window-header {
@@ -148,6 +166,8 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  container-type: inline-size;
+  container-name: paragon-content;
 }
 
 /* Signature 3-Column WotR Inventory Layout */
@@ -203,7 +223,6 @@
 }
 
 .paragon-hero-name:focus {
-  outline: none;
   box-shadow: none;
   border-bottom: 1px solid var(--pg-border-strong);
 }
@@ -247,7 +266,6 @@
 
 .paragon-inline-input:focus {
   border-bottom-color: var(--pg-accent);
-  outline: none;
   box-shadow: none;
 }
 
@@ -318,6 +336,15 @@
   font-size: 0.76rem;
   font-weight: 600;
   padding: 0;
+}
+
+.paragon-vital-max {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2rem;
+  color: var(--pg-text-muted);
+  font-weight: 600;
 }
 
 .paragon-vertical-abilities {
@@ -614,7 +641,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 0.65rem;
+  gap: 0.6rem;
 }
 
 .paragon-doll-slot {
@@ -622,6 +649,11 @@
   flex-direction: column;
   align-items: center;
   gap: 0.2rem;
+}
+
+.paragon-doll-slot.is-mirrored .paragon-slot-btn {
+  opacity: 0.55;
+  border-style: dashed;
 }
 
 .paragon-slot-btn,
@@ -933,8 +965,9 @@
 
 .paragon-currency-strip {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.35rem;
 }
 
 .paragon-coin {
@@ -1204,6 +1237,7 @@
 
 .paragon-badge {
   font-size: 0.66rem;
+  font-style: normal;
   padding: 0.04rem 0.32rem;
   border-radius: 4px;
   border: 1px solid var(--pg-border-strong);
@@ -1240,7 +1274,8 @@
   font-size: 0.82rem;
 }
 
-@media (max-width: 1080px) {
+/* Container query reacts to the sheet window width, not the browser viewport */
+@container paragon-content (max-width: 960px) {
   .paragon-wotr-grid {
     grid-template-columns: 1fr;
     overflow-y: auto;

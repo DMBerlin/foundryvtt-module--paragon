@@ -4,6 +4,7 @@
     <nav class="paragon-tabs" aria-label="Abas da ficha">
       {{#each tabs as |tab|}}
         <button
+          id="paragon-tab-{{tab.id}}"
           type="button"
           class="paragon-tab {{#if tab.active}}is-active{{/if}}"
           data-action="switchTab"
@@ -19,11 +20,11 @@
     </nav>
 
     <div class="paragon-topbar-actions">
-      <button type="button" class="paragon-top-btn" data-action="openRest" title="{{localize 'PARAGON.Actions.Rest'}}">
+      <button id="paragon-btn-rest" type="button" class="paragon-top-btn" data-action="openRest" title="{{localize 'PARAGON.Actions.Rest'}}">
         <i class="fa-solid fa-campground"></i>
         <span>{{localize "PARAGON.Actions.Rest"}}</span>
       </button>
-      <button type="button" class="paragon-top-btn" data-action="toggleDisplayMode" title="{{localize 'PARAGON.Actions.ToggleFullscreen'}}">
+      <button id="paragon-btn-fullscreen" type="button" class="paragon-top-btn" data-action="toggleDisplayMode" title="{{localize 'PARAGON.Actions.ToggleFullscreen'}}">
         <i class="fa-solid {{#if isFullscreen}}fa-compress{{else}}fa-expand{{/if}}"></i>
       </button>
     </div>
@@ -76,13 +77,21 @@
                   <i class="fa-solid fa-heart"></i>
                   <input type="number" name="system.attributes.pv.value" value="{{pv.value}}" {{disabled (not editable)}} />
                   <span>/</span>
-                  <input type="number" name="system.attributes.pv.max" value="{{pv.max}}" {{disabled (not editable)}} />
+                  {{#if manualResources}}
+                    <input type="number" name="system.attributes.pv.max" value="{{pv.max}}" {{disabled (not editable)}} />
+                  {{else}}
+                    <span class="paragon-vital-max">{{pv.max}}</span>
+                  {{/if}}
                 </div>
                 <div class="paragon-mini-vital is-pm">
                   <i class="fa-solid fa-droplet"></i>
                   <input type="number" name="system.attributes.pm.value" value="{{pm.value}}" {{disabled (not editable)}} />
                   <span>/</span>
-                  <input type="number" name="system.attributes.pm.max" value="{{pm.max}}" {{disabled (not editable)}} />
+                  {{#if manualResources}}
+                    <input type="number" name="system.attributes.pm.max" value="{{pm.max}}" {{disabled (not editable)}} />
+                  {{else}}
+                    <span class="paragon-vital-max">{{pm.max}}</span>
+                  {{/if}}
                 </div>
               </div>
             </div>
@@ -129,17 +138,17 @@
               <span>{{localize "PARAGON.HeroSummary.Attack"}}</span>
             </h3>
             {{#if featuredWeapon}}
-              <div class="paragon-attack-showcase" data-item-id="{{featuredWeapon.id}}">
-                <button type="button" class="paragon-slot-square is-filled" data-action="rollItem" title="{{featuredWeapon.name}}">
+              <div class="paragon-attack-showcase">
+                <button type="button" class="paragon-slot-square is-filled" data-action="rollItem" data-item-id="{{featuredWeapon.id}}" title="{{featuredWeapon.name}}">
                   <img src="{{featuredWeapon.img}}" alt="{{featuredWeapon.name}}" />
                 </button>
-                <button type="button" class="paragon-attack-stats" data-action="rollItem">
+                <button type="button" class="paragon-attack-stats" data-action="rollItem" data-item-id="{{featuredWeapon.id}}">
                   <div class="paragon-attack-metric">
                     <small>{{localize "PARAGON.HeroSummary.AttackBonus"}}</small>
                     <strong>{{featuredWeapon.attackBonus}}</strong>
                   </div>
                   <div class="paragon-attack-metric">
-                    <small>{{localize "PARAGON.HeroSummary.Damage"}}</small>
+                    <small>{{localize "PARAGON.HeroSummary.BaseDamage"}}</small>
                     <strong>{{featuredWeapon.damage}}</strong>
                   </div>
                   <div class="paragon-attack-metric">
@@ -186,7 +195,7 @@
             </div>
             <div class="paragon-movement-line">
               <i class="fa-solid fa-person-running"></i>
-              <span>{{localize "PARAGON.Header.Movement"}} <strong>{{movementWalk}}m</strong></span>
+              <span>{{localize "PARAGON.Header.Movement"}} <strong>{{movementWalk}}{{movementUnit}}</strong></span>
               <span class="paragon-meta-sep">&middot;</span>
               <input
                 class="paragon-inline-input"
@@ -213,9 +222,9 @@
             {{!-- Left Slots: Main Hand, Off Hand, Armor --}}
             <div class="paragon-slot-col">
               {{#each leftSlots as |slot|}}
-                <div class="paragon-doll-slot {{#if slot.item}}is-filled{{/if}}" {{#if slot.item}}data-item-id="{{slot.item.id}}"{{/if}}>
+                <div class="paragon-doll-slot {{#if slot.item}}is-filled{{/if}} {{#if slot.mirrored}}is-mirrored{{/if}}">
                   {{#if slot.item}}
-                    <button type="button" class="paragon-slot-btn" data-action="toggleEquip" title="{{slot.item.tooltip}}">
+                    <button type="button" class="paragon-slot-btn draggable" draggable="true" data-item-id="{{slot.item.id}}" data-action="toggleEquip" title="{{slot.item.tooltip}}">
                       <img src="{{slot.item.img}}" alt="{{slot.item.name}}" />
                     </button>
                   {{else}}
@@ -246,12 +255,12 @@
               {{/if}}
             </div>
 
-            {{!-- Right Slots: 4 Worn Items (T20 JDA) --}}
+            {{!-- Right Slots: Worn Items (dynamic limit from T20) --}}
             <div class="paragon-slot-col">
               {{#each rightSlots as |slot|}}
-                <div class="paragon-doll-slot {{#if slot.item}}is-filled{{/if}}" {{#if slot.item}}data-item-id="{{slot.item.id}}"{{/if}}>
+                <div class="paragon-doll-slot {{#if slot.item}}is-filled{{/if}}">
                   {{#if slot.item}}
-                    <button type="button" class="paragon-slot-btn" data-action="toggleEquip" title="{{slot.item.tooltip}}">
+                    <button type="button" class="paragon-slot-btn draggable" draggable="true" data-item-id="{{slot.item.id}}" data-action="toggleEquip" title="{{slot.item.tooltip}}">
                       <img src="{{slot.item.img}}" alt="{{slot.item.name}}" />
                     </button>
                   {{else}}
@@ -268,9 +277,9 @@
           {{!-- Quick Belt (5 Consumable Slots) --}}
           <div class="paragon-quickbelt">
             {{#each quickBelt as |slot|}}
-              <div class="paragon-belt-slot {{#if slot.item}}is-filled{{/if}}" {{#if slot.item}}data-item-id="{{slot.item.id}}"{{/if}}>
+              <div class="paragon-belt-slot {{#if slot.item}}is-filled{{/if}}">
                 {{#if slot.item}}
-                  <button type="button" class="paragon-slot-btn" data-action="rollItem" title="{{slot.item.tooltip}}">
+                  <button type="button" class="paragon-slot-btn draggable" draggable="true" data-item-id="{{slot.item.id}}" data-action="rollItem" title="{{slot.item.tooltip}}">
                     <img src="{{slot.item.img}}" alt="{{slot.item.name}}" />
                     <span class="paragon-qty-badge">{{slot.item.qty}}</span>
                   </button>
@@ -283,23 +292,25 @@
             {{/each}}
           </div>
 
-          {{!-- Encumbrance Bar (Espaços T20) --}}
-          <div class="paragon-carga {{#if carga.encumbered}}is-encumbered{{/if}}">
-            <div class="paragon-carga-track">
-              <span class="paragon-carga-fill" style="width: {{carga.pct}}%"></span>
-              <span class="paragon-carga-mark" style="left: 50%"></span>
+          {{!-- Encumbrance Bar (Espaços T20, only when carryWeight enabled) --}}
+          {{#if carga.enabled}}
+            <div class="paragon-carga {{#if carga.encumbered}}is-encumbered{{/if}}">
+              <div class="paragon-carga-track">
+                <span class="paragon-carga-fill" style="width: {{carga.pct}}%"></span>
+                <span class="paragon-carga-mark" style="left: 50%"></span>
+              </div>
+              <div class="paragon-carga-labels">
+                <span>
+                  {{#if carga.encumbered}}
+                    <strong class="paragon-text-danger">{{localize "PARAGON.PaperDoll.Encumbered"}}</strong>
+                  {{else}}
+                    {{localize "PARAGON.PaperDoll.NormalLoad"}}
+                  {{/if}}
+                  &middot; <strong>{{carga.value}}</strong> / {{carga.limit}} ({{carga.max}} {{localize "PARAGON.PaperDoll.Spaces"}})
+                </span>
+              </div>
             </div>
-            <div class="paragon-carga-labels">
-              <span>
-                {{#if carga.encumbered}}
-                  <strong class="paragon-text-danger">{{localize "PARAGON.PaperDoll.Encumbered"}}</strong>
-                {{else}}
-                  {{localize "PARAGON.PaperDoll.NormalLoad"}}
-                {{/if}}
-                &middot; <strong>{{carga.value}}</strong> / {{carga.limit}} ({{carga.max}} {{localize "PARAGON.PaperDoll.Spaces"}})
-              </span>
-            </div>
-          </div>
+          {{/if}}
         </section>
 
         {{!-- COLUMN 3: Backpack Grid / List + Filters + Currency --}}
@@ -307,11 +318,11 @@
           <div class="paragon-col-title-bar">
             <h2 class="paragon-col-title">{{localize "PARAGON.Inventory.Title"}}</h2>
             <div class="paragon-bag-tools">
-              <button type="button" class="paragon-tool-btn" data-action="toggleInventoryView" title="{{localize 'PARAGON.Actions.ToggleView'}}">
+              <button id="paragon-btn-view" type="button" class="paragon-tool-btn" data-action="toggleInventoryView" title="{{localize 'PARAGON.Actions.ToggleView'}}">
                 <i class="fa-solid {{#if isGridView}}fa-list{{else}}fa-grip{{/if}}"></i>
               </button>
               {{#if editable}}
-                <button type="button" class="paragon-tool-btn" data-action="createItem" title="{{localize 'PARAGON.Inventory.AddItem'}}">
+                <button id="paragon-btn-create-item" type="button" class="paragon-tool-btn" data-action="createItem" title="{{localize 'PARAGON.Inventory.AddItem'}}">
                   <i class="fa-solid fa-plus"></i>
                 </button>
               {{/if}}
@@ -322,6 +333,7 @@
           <div class="paragon-filter-bar">
             {{#each inventoryFilters as |f|}}
               <button
+                id="paragon-filter-{{f.id}}"
                 type="button"
                 class="paragon-filter-orb {{#if f.active}}is-active{{/if}}"
                 data-action="setInventoryFilter"
@@ -340,7 +352,8 @@
                 {{#each inventoryItems as |item|}}
                   <button
                     type="button"
-                    class="paragon-inv-cell is-filled {{#if item.equipped}}is-equipped{{/if}}"
+                    class="paragon-inv-cell is-filled draggable {{#if item.equipped}}is-equipped{{/if}}"
+                    draggable="true"
                     data-item-id="{{item.id}}"
                     data-action="activateInventoryItem"
                     title="{{item.tooltip}}"
@@ -362,7 +375,7 @@
               {{#if inventoryItems.length}}
                 <ul class="paragon-item-list">
                   {{#each inventoryItems as |item|}}
-                    <li class="paragon-item-row {{#if item.equipped}}is-equipped{{/if}}" data-item-id="{{item.id}}">
+                    <li class="paragon-item-row draggable {{#if item.equipped}}is-equipped{{/if}}" draggable="true" data-item-id="{{item.id}}">
                       <button type="button" class="paragon-item-roll" data-action="activateInventoryItem" title="{{item.tooltip}}">
                         <img class="paragon-item-icon" src="{{item.img}}" alt="{{item.name}}" />
                         <div class="paragon-item-info">
@@ -370,7 +383,7 @@
                             {{item.name}}
                             {{#if item.equipped}}<span class="paragon-badge">{{localize "PARAGON.Combat.Equipped"}}</span>{{/if}}
                           </span>
-                          <span class="paragon-item-sub">Qtd {{item.qty}} &middot; {{item.spaces}} {{localize "PARAGON.PaperDoll.Spaces"}}</span>
+                          <span class="paragon-item-sub">{{localize "PARAGON.Inventory.TooltipQty"}} {{item.qty}} &middot; {{item.spaces}} {{localize "PARAGON.PaperDoll.Spaces"}}</span>
                         </div>
                       </button>
                       <button type="button" class="paragon-row-action" data-action="editItem" title="{{localize 'T20.Edit'}}">
@@ -390,10 +403,16 @@
             {{/if}}
           </div>
 
-          {{!-- Footer: Hint + Currency (T$, TO, TC) --}}
+          {{!-- Footer: Hint + Currency --}}
           <footer class="paragon-bag-footer">
             <span class="paragon-bag-hint">{{localize "PARAGON.Inventory.Hint"}}</span>
             <div class="paragon-currency-strip">
+              {{#if showPlatinum}}
+                <label class="paragon-coin">
+                  <span>TL</span>
+                  <input type="number" name="system.dinheiro.tl" value="{{dinheiro.tl}}" {{disabled (not editable)}} />
+                </label>
+              {{/if}}
               <label class="paragon-coin">
                 <span>TO</span>
                 <input type="number" name="system.dinheiro.to" value="{{dinheiro.to}}" {{disabled (not editable)}} />
@@ -419,11 +438,15 @@
             <div class="paragon-vital-top">
               <span class="paragon-vital-label">{{localize "PARAGON.Header.PV"}}</span>
               <div class="paragon-vital-inputs">
-                <button type="button" class="paragon-step-btn" data-action="adjustResource" data-resource="pv" data-delta="-1">-</button>
+                <button type="button" class="paragon-step-btn" data-action="adjustResource" data-resource="pv" data-delta="-1" aria-label="-1 PV">-</button>
                 <input type="number" name="system.attributes.pv.value" value="{{pv.value}}" {{disabled (not editable)}} />
                 <span>/</span>
-                <input type="number" name="system.attributes.pv.max" value="{{pv.max}}" {{disabled (not editable)}} />
-                <button type="button" class="paragon-step-btn" data-action="adjustResource" data-resource="pv" data-delta="1">+</button>
+                {{#if manualResources}}
+                  <input type="number" name="system.attributes.pv.max" value="{{pv.max}}" {{disabled (not editable)}} />
+                {{else}}
+                  <span class="paragon-vital-max">{{pv.max}}</span>
+                {{/if}}
+                <button type="button" class="paragon-step-btn" data-action="adjustResource" data-resource="pv" data-delta="1" aria-label="+1 PV">+</button>
               </div>
               <input class="paragon-temp-input" type="number" name="system.attributes.pv.temp" value="{{pv.temp}}" placeholder="+{{localize 'PARAGON.Header.Temp'}}" {{disabled (not editable)}} />
             </div>
@@ -434,11 +457,15 @@
             <div class="paragon-vital-top">
               <span class="paragon-vital-label">{{localize "PARAGON.Header.PM"}}</span>
               <div class="paragon-vital-inputs">
-                <button type="button" class="paragon-step-btn" data-action="adjustResource" data-resource="pm" data-delta="-1">-</button>
+                <button type="button" class="paragon-step-btn" data-action="adjustResource" data-resource="pm" data-delta="-1" aria-label="-1 PM">-</button>
                 <input type="number" name="system.attributes.pm.value" value="{{pm.value}}" {{disabled (not editable)}} />
                 <span>/</span>
-                <input type="number" name="system.attributes.pm.max" value="{{pm.max}}" {{disabled (not editable)}} />
-                <button type="button" class="paragon-step-btn" data-action="adjustResource" data-resource="pm" data-delta="1">+</button>
+                {{#if manualResources}}
+                  <input type="number" name="system.attributes.pm.max" value="{{pm.max}}" {{disabled (not editable)}} />
+                {{else}}
+                  <span class="paragon-vital-max">{{pm.max}}</span>
+                {{/if}}
+                <button type="button" class="paragon-step-btn" data-action="adjustResource" data-resource="pm" data-delta="1" aria-label="+1 PM">+</button>
               </div>
               <input class="paragon-temp-input" type="number" name="system.attributes.pm.temp" value="{{pm.temp}}" placeholder="+{{localize 'PARAGON.Header.Temp'}}" {{disabled (not editable)}} />
             </div>
@@ -479,7 +506,7 @@
           {{#if weapons.length}}
             <ul class="paragon-item-list">
               {{#each weapons as |weapon|}}
-                <li class="paragon-item-row {{#if weapon.equipped}}is-equipped{{/if}}" data-item-id="{{weapon.id}}">
+                <li class="paragon-item-row draggable {{#if weapon.equipped}}is-equipped{{/if}}" draggable="true" data-item-id="{{weapon.id}}">
                   <button type="button" class="paragon-item-roll" data-action="rollItem">
                     <img class="paragon-item-icon" src="{{weapon.img}}" alt="{{weapon.name}}" />
                     <div class="paragon-item-info">
@@ -517,10 +544,13 @@
           {{#if effects.length}}
             <ul class="paragon-effect-list">
               {{#each effects as |ef|}}
-                <li class="paragon-effect-row {{#if ef.disabled}}is-disabled{{/if}}" data-effect-id="{{ef.id}}">
+                <li class="paragon-effect-row {{#if ef.disabled}}is-disabled{{/if}}" data-effect-uuid="{{ef.uuid}}">
                   <button type="button" class="paragon-effect-toggle" data-action="toggleEffect">
                     <img src="{{ef.img}}" alt="{{ef.name}}" />
-                    <span>{{ef.name}}</span>
+                    <span>
+                      {{ef.name}}
+                      {{#if ef.fromItem}}<em class="paragon-badge">{{ef.sourceName}}</em>{{/if}}
+                    </span>
                     <i class="fa-solid {{#if ef.disabled}}fa-toggle-off{{else}}fa-toggle-on{{/if}} paragon-toggle-icon"></i>
                   </button>
                   <button type="button" class="paragon-row-action" data-action="editEffect" title="{{localize 'T20.Edit'}}">
