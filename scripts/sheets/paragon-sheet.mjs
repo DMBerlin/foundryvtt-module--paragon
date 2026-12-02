@@ -174,11 +174,14 @@ function buildTraitsContext(system) {
     if (!v) continue;
     const rawType = t20.damageTypes?.[k] || k;
     const label = game.i18n.localize(rawType);
+    const val = Number(v.value) || 0;
+    const exc = Number(v.excecao) || 0;
     if (v.imunidade) damageRes.push(`${label} (Imune)`);
     else if (v.vulnerabilidade) damageRes.push(`${label} (Vuln.)`);
     else if (v.danoPorDado) damageRes.push(`${label} (/dado)`);
-    else if (Number(v.excecao) > 0) damageRes.push(`${v.excecao}/${label}`);
-    else if (Number(v.value) > 0) damageRes.push(`${label} ${v.value}`);
+    else if (val > 0 && exc > 0) damageRes.push(`${label} ${val} (exc. ${exc})`);
+    else if (val > 0) damageRes.push(`${label} ${val}`);
+    else if (exc > 0) damageRes.push(`${exc}/${label}`);
   }
 
   const conditionImm = resolveTraitTags(system.tracos?.ic, t20.conditionTypes);
@@ -642,6 +645,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     let equippedArmor = null;
     let wornGear = [];
 
+    let armorBodyIndex = null;
+
     if (slotMode) {
       const allEquippable = actor.items.filter((i) => ["arma", "equipamento"].includes(i.type));
       const twoHandItem = handLimit >= 2
@@ -651,6 +656,9 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         handItems[0] = twoHandItem;
         handItems[1] = twoHandItem;
         twoHandedOccupied = true;
+        for (let h = 3; h <= handLimit; h++) {
+          handItems[h - 1] = allEquippable.find((i) => i.system?.equipado2?.slot === h + 0.1) || null;
+        }
       } else {
         for (let h = 1; h <= handLimit; h++) {
           handItems[h - 1] = allEquippable.find((i) => i.system?.equipado2?.slot === h + 0.1) || null;
@@ -663,6 +671,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         })
         .sort((a, b) => (a.system.equipado2.slot ?? 0) - (b.system.equipado2.slot ?? 0));
       equippedArmor = bodyItems.find((i) => isArmorItem(i)) || null;
+      armorBodyIndex = equippedArmor ? Math.floor(Number(equippedArmor.system?.equipado2?.slot) || 0) : null;
       wornGear = bodyItems.filter((i) => i.id !== equippedArmor?.id);
     } else {
       const equippedWeapons = (actor.itemTypes.arma ?? []).filter((i) => isItemEquipped(i));
@@ -715,10 +724,29 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       toSlot("armor", "PARAGON.PaperDoll.Armor", "fa-solid fa-shirt", equippedArmor),
     ];
 
-    const rightSlotCount = Math.max(wornLimit, wornGear.length);
-    const rightSlots = Array.from({ length: rightSlotCount }, (_, idx) =>
-      toSlot(`worn-${idx + 1}`, "PARAGON.PaperDoll.Worn", "fa-solid fa-ring", wornGear[idx] || null),
-    );
+    // Map worn slots by their real non-armor body indices so drops never collide with armor
+    let rightSlots;
+    if (slotMode) {
+      const nonArmorIndices = [];
+      for (let idx = 1; idx <= wornLimit; idx++) {
+        if (idx !== armorBodyIndex) nonArmorIndices.push(idx);
+      }
+      for (const wg of wornGear) {
+        const wgIdx = Math.floor(Number(wg.system?.equipado2?.slot) || 0);
+        if (wgIdx > 0 && wgIdx !== armorBodyIndex && !nonArmorIndices.includes(wgIdx)) {
+          nonArmorIndices.push(wgIdx);
+        }
+      }
+      rightSlots = nonArmorIndices.map((bodyIdx) => {
+        const match = wornGear.find((i) => Math.floor(Number(i.system?.equipado2?.slot) || 0) === bodyIdx) || null;
+        return toSlot(`worn-${bodyIdx}`, "PARAGON.PaperDoll.Worn", "fa-solid fa-ring", match);
+      });
+    } else {
+      const rightSlotCount = Math.max(wornLimit, wornGear.length);
+      rightSlots = Array.from({ length: rightSlotCount }, (_, idx) =>
+        toSlot(`worn-${idx + 1}`, "PARAGON.PaperDoll.Worn", "fa-solid fa-ring", wornGear[idx] || null),
+      );
+    }
 
     const wornCount = (equippedArmor ? 1 : 0) + wornGear.length;
 
@@ -872,7 +900,18 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const handKeys = ["mainHand"];
     if (handLimit >= 2) handKeys.push("offHand");
     for (let h = 3; h <= handLimit; h++) handKeys.push(`hand-${h}`);
-    const wornKeys = Array.from({ length: wornLimit }, (_, i) => `worn-${i + 1}`);
+
+    let armorBodyIndex = null;
+    if (usesEquipmentSlots()) {
+      const eqArmor = (this.document.itemTypes.equipamento ?? []).find(
+        (i) => isArmorItem(i) && Number(i.system?.equipado2?.slot) > 0,
+      );
+      armorBodyIndex = eqArmor ? Math.floor(Number(eqArmor.system?.equipado2?.slot) || 0) : null;
+    }
+    const wornKeys = [];
+    for (let idx = 1; idx <= wornLimit; idx++) {
+      if (idx !== armorBodyIndex) wornKeys.push(`worn-${idx}`);
+    }
 
     if (item.type === "arma") {
       if (isTwoHandedWeapon(item)) return handLimit >= 2 ? ["mainHand"] : [];
@@ -903,7 +942,12 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
             : slotKey === "offHand"
               ? 2.1
               : Number(slotKey.replace("hand-", "")) + 0.1;
-        const conflicts = twoHanded ? [1.1, 2.1, 12.1] : [targetSlot, 12.1];
+        // 12.1 only occupies hands 1 and 2; extra hands (3+) do not conflict with 12.1
+        const conflicts = twoHanded
+          ? [1.1, 2.1, 12.1]
+          : targetSlot === 1.1 || targetSlot === 2.1
+            ? [targetSlot, 12.1]
+            : [targetSlot];
         for (const other of allEquippable) {
           if (other.id !== item.id && conflicts.includes(other.system?.equipado2?.slot)) {
             updates.push({
@@ -949,17 +993,41 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         const idx = Number(slotKey.replace("worn-", "")) || 1;
         const targetSlot = idx + 0.2;
         for (const other of allEquippable) {
-          if (other.id !== item.id && other.system?.equipado2?.slot === targetSlot) {
+          if (other.id !== item.id && !isArmorItem(other) && other.system?.equipado2?.slot === targetSlot) {
             updates.push({ _id: other.id, "system.equipado2.slot": 0, "system.equipado": false });
           }
         }
         updates.push({ _id: item.id, "system.equipado2.slot": targetSlot, "system.equipado": true });
       }
     } else if (item.type === "arma") {
-      updates.push({ _id: item.id, "system.equipado": isTwoHandedWeapon(item) ? 2 : 1 });
+      const twoHanded = isTwoHandedWeapon(item);
+      for (const other of actor.itemTypes.arma ?? []) {
+        if (other.id === item.id) continue;
+        const step = Number(other.system?.equipado) || 0;
+        if (twoHanded && step > 0) {
+          updates.push({ _id: other.id, "system.equipado": 0 });
+        } else if (!twoHanded && step === 2) {
+          updates.push({ _id: other.id, "system.equipado": 0 });
+        }
+      }
+      if (twoHanded) {
+        for (const shield of actor.itemTypes.equipamento ?? []) {
+          if (isShieldItem(shield) && shield.system?.equipado) {
+            updates.push({ _id: shield.id, "system.equipado": false });
+          }
+        }
+      }
+      updates.push({ _id: item.id, "system.equipado": twoHanded ? 2 : 1 });
     } else {
       updates.push({ _id: item.id, "system.equipado": true });
       const exclusive = ["leve", "pesada", "escudo"];
+      if (isShieldItem(item)) {
+        for (const weapon of actor.itemTypes.arma ?? []) {
+          if (Number(weapon.system?.equipado) === 2) {
+            updates.push({ _id: weapon.id, "system.equipado": 0 });
+          }
+        }
+      }
       if (exclusive.includes(item.system?.tipo)) {
         for (const other of actor.itemTypes.equipamento ?? []) {
           if (other.id === item.id || !other.system?.equipado) continue;
@@ -975,6 +1043,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
   /** Assign a dropped Item or Macro to one of the 10 Foundry hotbar slots. */
   async #assignDropToHotbarSlot(ev, slotNumber) {
+    if (ui.hotbar?.locked) return;
+
     let data = null;
     try {
       const raw = ev.dataTransfer?.getData("text/plain");
@@ -984,27 +1054,41 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     }
 
     if (data?.type === "Macro" && data.uuid) {
-      const macro = await fromUuid(data.uuid);
+      let macro = await fromUuid(data.uuid);
+      if (!macro) return;
+      if (macro.pack && game.macros?.fromCompendium) {
+        const existing = game.macros.find(
+          (m) => m._stats?.compendiumSource === macro.uuid && m.canExecute,
+        );
+        macro = existing || await Macro.create(game.macros.fromCompendium(macro, { clearFolder: true }));
+      }
       if (macro) await game.user.assignHotbarMacro(macro, slotNumber);
       return;
     }
 
-    const draggedId = ev.dataTransfer?.getData("application/x-paragon-item-id");
-    let item = draggedId ? this.document.items.get(draggedId) : null;
-    if (!item && data?.type === "Item" && data.uuid) {
+    // Resolve drag payload UUID first so unlinked token drops never bind the wrong actor's item
+    let item = null;
+    if (data?.type === "Item" && data.uuid) {
       item = await fromUuid(data.uuid);
+    }
+    if (!item) {
+      const draggedId = ev.dataTransfer?.getData("application/x-paragon-item-id");
+      if (draggedId) item = this.document.items.get(draggedId);
     }
     if (!item) return;
 
-    const command = `game.tormenta20.rollItemMacro(${JSON.stringify(item.name)});`;
-    let macro = game.macros.find((m) => m.name === item.name && m.command === command);
+    const command = item.type === "equipamento"
+      ? `const item = await fromUuid(${JSON.stringify(item.uuid)});\nif (!item) return;\nreturn item.sheet?.render(true);`
+      : `const item = await fromUuid(${JSON.stringify(item.uuid)});\nif (!item) return;\nreturn item.roll({ event: new MouseEvent("click") });`;
+
+    let macro = game.macros.find((m) => m.name === item.name && m.command === command && m.isAuthor && m.canExecute);
     if (!macro) {
       macro = await Macro.create({
         name: item.name,
         type: "script",
         img: item.img,
         command,
-        flags: { "tormenta20.itemMacro": true },
+        flags: { "paragon.itemMacro": true },
       });
     }
     if (macro) await game.user.assignHotbarMacro(macro, slotNumber);
@@ -1382,7 +1466,31 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const optionsKey = target.dataset.options;
     const targetPath = target.dataset.target;
     if (!TraitSelector || !optionsKey || !targetPath) return;
-    const choices = CONFIG.T20?.[optionsKey];
+
+    let choices;
+    const statusList = Array.isArray(CONFIG.statusEffects)
+      ? CONFIG.statusEffects
+      : Object.values(CONFIG.statusEffects ?? {});
+    if (optionsKey === "conditionTypes" && statusList.length && CONFIG.T20?.effectTypes) {
+      choices = {};
+      for (const status of statusList) {
+        const category = status.category;
+        if (category && category in CONFIG.T20.effectTypes) {
+          if (!choices[category]) {
+            choices[category] = {
+              label: CONFIG.T20.effectTypes[category],
+              choices: {},
+            };
+          }
+          choices[category].choices[status.id] = status.name;
+        } else {
+          choices[status.id] = { label: status.name, choices: [] };
+        }
+      }
+    } else {
+      choices = CONFIG.T20?.[optionsKey];
+    }
+
     if (!choices) return;
     new TraitSelector(this.document, {
       name: targetPath,

@@ -77,12 +77,3 @@ Hooks.on("renderHotbar", () => {
     }
   }
 });
-
-Hooks.on("updateUser", (user, changes) => {
-  if (user.id !== game.user?.id || !changes?.hotbar) return;
-  for (const app of foundry.applications.instances.values()) {
-    if (app instanceof ParagonCharacterSheet) {
-      app.render();
-    }
-  }
-});

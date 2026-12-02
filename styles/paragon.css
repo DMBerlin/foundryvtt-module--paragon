@@ -34,8 +34,8 @@
   font-variant-numeric: lining-nums tabular-nums;
 }
 
-/* Normalize Foundry v14 default form/button spacing ONLY inside sheet content (never override FA header controls) */
-.paragon-shell button:not([class*="fa-"]) {
+/* Normalize Foundry v14 default form/button spacing ONLY inside sheet content (low specificity so Cinzel wins) */
+.paragon-shell :where(button:not([class*="fa-"])) {
   margin: 0;
   min-height: 0;
   font-family: inherit;
