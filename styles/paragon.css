@@ -23,14 +23,33 @@
   --pg-pm-fill: linear-gradient(90deg, #21446b 0%, #4b82b8 100%);
   --pg-danger: #d95d4c;
   --pg-success: #92a67a;
-  --pg-font-display: "Cinzel", Georgia, "Times New Roman", serif;
-  --pg-font-prose: Georgia, "Times New Roman", serif;
-  --pg-font-body: "Signika", system-ui, -apple-system, sans-serif;
+  --pg-font-display: "Cinzel", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  --pg-font-prose: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+  --pg-font-body: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
 
   background: linear-gradient(180deg, var(--pg-bg-top) 0%, var(--pg-bg-mid) 54%, var(--pg-bg-bottom) 100%);
   color: var(--pg-text-primary);
   border: 1px solid var(--pg-border);
   font-family: var(--pg-font-body);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* Normalize Foundry v14 default form/button spacing inside Paragon */
+.paragon-app button {
+  margin: 0;
+  min-height: 0;
+  font-family: inherit;
+  line-height: 1.15;
+}
+
+.paragon-app input[type="number"],
+.paragon-app input[type="text"],
+.paragon-app select {
+  box-sizing: border-box;
+  margin: 0;
+  min-height: 0;
+  font-family: inherit;
+  line-height: 1.1;
 }
 
 /* Fullscreen leaves exact room for Foundry's sidebar (measured dynamically) and respects minimize */
@@ -316,33 +335,37 @@
 }
 
 .paragon-mini-vital {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1rem 2.5rem 0.6rem 2.5rem;
   align-items: center;
-  gap: 0.25rem;
-  font-size: 0.78rem;
+  justify-items: center;
+  gap: 0.15rem;
+  font-size: 0.8rem;
+  line-height: 1;
 }
 
 .paragon-mini-vital.is-pv i { color: #d95d4c; }
 .paragon-mini-vital.is-pm i { color: #5b9ad9; }
 
 .paragon-mini-vital input {
-  width: 2.3rem;
-  height: 1.3rem;
+  width: 100%;
+  height: 1.45rem;
   text-align: center;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.06);
   border: 1px solid var(--pg-border-faint);
   border-radius: 3px;
   color: var(--pg-text-primary);
-  font-size: 0.76rem;
+  font-size: 0.8rem;
   font-weight: 600;
-  padding: 0;
+  padding: 0 2px;
 }
 
 .paragon-vital-max {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 2rem;
+  width: 100%;
+  height: 1.45rem;
   color: var(--pg-text-muted);
   font-weight: 600;
 }
@@ -390,17 +413,21 @@
 
 .paragon-vability-base {
   width: 100%;
-  height: 1.4rem;
+  height: 1.55rem;
   text-align: center;
   background: rgba(0, 0, 0, 0.34);
   border: 1px solid var(--pg-border-faint);
   border-radius: 3px;
   color: var(--pg-text-prose);
-  font-size: 0.78rem;
+  font-size: 0.82rem;
   padding: 0;
 }
 
 .paragon-vability-mod {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
   height: 1.55rem;
   background: rgba(243, 215, 150, 0.1);
   border: 1px solid var(--pg-border);
@@ -544,20 +571,26 @@
 
 .paragon-def-saves-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(60px, 1fr));
-  gap: 0.4rem;
+  grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
+  gap: 0.38rem;
+  align-items: stretch;
 }
 
 .paragon-def-tile {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.12rem;
-  padding: 0.42rem 0.25rem;
+  justify-content: center;
+  gap: 0.18rem;
+  width: 100%;
+  height: 100%;
+  min-height: 68px;
+  padding: 0.45rem 0.25rem;
   background: var(--pg-surface);
   border: 1px solid var(--pg-border-faint);
   border-radius: 6px;
   color: var(--pg-text-prose);
+  box-sizing: border-box;
 }
 
 .paragon-def-tile.is-rollable {
@@ -571,28 +604,86 @@
 
 .paragon-def-tile i {
   font-size: 0.78rem;
+  line-height: 1;
   color: var(--pg-text-muted);
 }
 
 .paragon-def-tile small {
-  font-size: 0.66rem;
+  font-size: 0.68rem;
+  line-height: 1.1;
   color: var(--pg-text-muted);
   text-align: center;
 }
 
 .paragon-def-tile strong {
   font-family: var(--pg-font-display);
-  font-size: 1rem;
+  font-size: 1.05rem;
+  line-height: 1.05;
   color: var(--pg-accent);
 }
 
-.paragon-movement-line {
+.paragon-traits-box {
   display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.25rem;
+  padding: 0.55rem 0.65rem;
+  background: var(--pg-surface);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 6px;
+}
+
+.paragon-traits-subtitle {
+  margin: 0.2rem 0 0.05rem;
+  border: none;
+  font-family: var(--pg-font-display);
+  font-size: 0.72rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--pg-accent);
+}
+
+.paragon-traits-subtitle:first-child {
+  margin-top: 0;
+}
+
+.paragon-trait-row {
+  display: grid;
+  grid-template-columns: 5.8rem minmax(0, 1fr);
   align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
-  font-size: 0.8rem;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+}
+
+.paragon-trait-key {
   color: var(--pg-text-muted);
+  font-size: 0.74rem;
+}
+
+.paragon-size-select {
+  height: 1.5rem;
+  padding: 0 0.35rem;
+  background: rgba(0, 0, 0, 0.36);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 4px;
+  color: var(--pg-text-primary);
+  font-size: 0.78rem;
+}
+
+.paragon-trait-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.paragon-trait-tag {
+  padding: 0.1rem 0.4rem;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid var(--pg-border-faint);
+  color: var(--pg-text-prose);
+  font-size: 0.73rem;
+  line-height: 1.25;
 }
 
 /* Column 2: Equipment Stage & Paper Doll */
@@ -746,15 +837,17 @@
   filter: drop-shadow(0 12px 20px rgba(0, 0, 0, 0.65));
 }
 
-.paragon-fullbody.is-fallback {
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  object-fit: cover;
-  object-position: top center;
-  opacity: 0.88;
-  filter: none;
+.paragon-silhouette {
+  position: relative;
+  z-index: 1;
+  width: 72%;
+  height: 86%;
+  max-width: 210px;
+  max-height: 410px;
+  color: var(--pg-accent);
+  opacity: 0.72;
+  filter: drop-shadow(0 0 14px rgba(243, 215, 150, 0.14));
+  pointer-events: none;
 }
 
 .paragon-art-actions {
@@ -1239,29 +1332,51 @@
 .paragon-item-roll,
 .paragon-effect-toggle {
   flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 0.55rem;
   background: transparent;
   border: none;
   color: var(--pg-text-primary);
   text-align: left;
   cursor: pointer;
-  padding: 0.18rem;
+  padding: 0.22rem 0.25rem;
 }
 
 .paragon-item-icon,
 .paragon-effect-toggle img {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
   object-fit: cover;
   border-radius: 4px;
   border: 1px solid var(--pg-border-faint);
 }
 
-.paragon-item-info { display: flex; flex-direction: column; gap: 0.08rem; }
-.paragon-item-name { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 600; }
-.paragon-item-sub { font-size: 0.76rem; color: var(--pg-text-muted); }
+.paragon-item-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.paragon-item-name {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.paragon-item-sub {
+  font-size: 0.76rem;
+  color: var(--pg-text-muted);
+  line-height: 1.2;
+}
 
 .paragon-badge {
   font-size: 0.66rem;
@@ -1279,13 +1394,17 @@
 .paragon-small-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.35rem;
-  padding: 0.3rem 0.5rem;
+  flex: 0 0 auto;
+  min-width: 1.85rem;
+  height: 1.85rem;
+  padding: 0 0.45rem;
   border-radius: 4px;
   border: 1px solid var(--pg-border-faint);
   background: rgba(255, 255, 255, 0.04);
   color: var(--pg-text-muted);
-  font-size: 0.75rem;
+  font-size: 0.76rem;
   cursor: pointer;
 }
 

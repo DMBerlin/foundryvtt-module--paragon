@@ -68,6 +68,17 @@
       "NoWeapon": "Nenhuma arma equipada",
       "DefenseAndSaves": "Defesa e Resistências"
     },
+    "Traits": {
+      "OtherTraits": "Outras Características",
+      "Proficiencies": "Proficiências",
+      "Size": "Tamanho",
+      "Resistances": "Resistências",
+      "ConditionImmunities": "Imunidades",
+      "Senses": "Sentidos",
+      "Weapons": "Armas",
+      "Armors": "Armaduras",
+      "Languages": "Idiomas"
+    },
     "PaperDoll": {
       "Title": "Equipamento",
       "MainHand": "Mão Principal",

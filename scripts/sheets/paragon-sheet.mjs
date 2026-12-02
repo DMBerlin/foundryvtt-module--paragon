@@ -122,6 +122,84 @@ function matchesInventoryFilter(item, filter) {
   return true;
 }
 
+function resolveTraitTags(traitObj, configMap = {}) {
+  const tags = [];
+  const values = Array.isArray(traitObj?.value)
+    ? traitObj.value
+    : traitObj?.value instanceof Set
+      ? [...traitObj.value]
+      : [];
+  for (const key of values) {
+    const raw = configMap?.[key];
+    const label = typeof raw === "string" ? game.i18n.localize(raw) : raw?.label ? game.i18n.localize(raw.label) : key;
+    if (label) tags.push(label);
+  }
+  if (typeof traitObj?.custom === "string" && traitObj.custom.trim()) {
+    for (const part of traitObj.custom.split(/[;,]/)) {
+      const trimmed = part.trim();
+      if (trimmed) tags.push(trimmed);
+    }
+  }
+  return tags;
+}
+
+function buildTraitsContext(system) {
+  const t20 = CONFIG.T20 ?? {};
+  const sizeKey = system.tracos?.tamanho || "med";
+  const sizeOptions = Object.entries(t20.actorSizes ?? { min: "Minúsculo", peq: "Pequeno", med: "Médio", gra: "Grande", eno: "Enorme", col: "Colossal" })
+    .map(([value, label]) => ({ value, label: game.i18n.localize(label) }));
+
+  const movementObj = system.attributes?.movement ?? {};
+  const unit = movementObj.unit || "m";
+  const moveLabels = {
+    walk: "Terrestre",
+    swim: "Natação",
+    fly: "Voo",
+    climb: "Escalada",
+    burrow: "Escavação",
+  };
+  const movements = [];
+  for (const [k, fallbackLabel] of Object.entries(moveLabels)) {
+    const raw = movementObj[k];
+    const val = typeof raw === "object" && raw !== null ? Number(raw.value) || 0 : Number(raw) || 0;
+    if (val > 0 || k === "walk") {
+      const cfgLabel = t20.movementTypes?.[k];
+      const label = cfgLabel ? game.i18n.localize(cfgLabel) : fallbackLabel;
+      movements.push(`${label} ${val}${unit}`);
+    }
+  }
+
+  const damageRes = [];
+  for (const [k, v] of Object.entries(system.tracos?.resistencias ?? {})) {
+    if (!v) continue;
+    const rawType = t20.damageTypes?.[k] || k;
+    const label = game.i18n.localize(rawType);
+    if (v.imunidade) damageRes.push(`${label} (Imune)`);
+    else if (v.vulnerabilidade) damageRes.push(`${label} (Vuln.)`);
+    else if (v.danoPorDado) damageRes.push(`${label} (/dado)`);
+    else if (Number(v.excecao) > 0) damageRes.push(`${v.excecao}/${label}`);
+    else if (Number(v.value) > 0) damageRes.push(`${label} ${v.value}`);
+  }
+
+  const conditionImm = resolveTraitTags(system.tracos?.ic, t20.conditionTypes);
+  const senses = resolveTraitTags(system.attributes?.sentidos, t20.senses);
+  const profWeapons = resolveTraitTags(system.tracos?.profArmas, t20.profArmas);
+  const profArmors = resolveTraitTags(system.tracos?.profArmaduras, t20.profArmaduras);
+  const languages = resolveTraitTags(system.tracos?.idiomas, t20.idiomas);
+
+  return {
+    sizeKey,
+    sizeOptions,
+    movements,
+    damageRes,
+    conditionImm,
+    senses,
+    profWeapons,
+    profArmors,
+    languages,
+  };
+}
+
 function formatItemTooltip(item) {
   const spaces = computeStackSpaces(item);
   const qty = item.system?.qtd ?? 1;
@@ -726,6 +804,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       label: ABILITY_LABELS[k].abbr,
     }));
 
+    const traits = buildTraitsContext(system);
+
     return {
       ...context,
       actor,
@@ -746,6 +826,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       movementWalk,
       movementUnit,
       spellDC,
+      traits,
       carga,
       dinheiro,
       showPlatinum,
