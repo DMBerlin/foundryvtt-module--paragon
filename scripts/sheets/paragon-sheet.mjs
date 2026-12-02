@@ -204,6 +204,26 @@ function buildTraitsContext(system) {
   };
 }
 
+const SPELL_CIRCLE_COSTS = Object.freeze({ 1: 1, 2: 3, 3: 6, 4: 10, 5: 15 });
+
+function formatActivationSummary(item) {
+  const t20 = CONFIG.T20 ?? {};
+  const sys = item.system ?? {};
+  const parts = [];
+  const exec = sys.ativacao?.execucao;
+  if (exec) {
+    const raw = t20.abilityActivationTypes?.[exec];
+    parts.push(typeof raw === "string" ? game.i18n.localize(raw) : exec);
+  }
+  const cost = Number(sys.ativacao?.custo) || 0;
+  if (cost > 0) parts.push(`${cost} PM`);
+  if (sys.alcance && sys.alcance !== "none") {
+    const rawRange = t20.distanceUnits?.[sys.alcance];
+    parts.push(typeof rawRange === "string" ? game.i18n.localize(rawRange) : sys.alcance);
+  }
+  return parts.join(" · ");
+}
+
 function formatItemTooltip(item) {
   const spaces = computeStackSpaces(item);
   const qty = item.system?.qtd ?? 1;
@@ -298,6 +318,11 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #activeTab = "inventory";
   #inventoryFilter = "all";
   #inventoryView = "grid";
+  #skillsFilter = "all";
+  #skillsEditMode = false;
+  #powersCategory = "all";
+  #spellsCircle = "all";
+  #searchTerms = { skills: "", powers: "", spells: "" };
   #windowedPosition = null;
   #resizeListener = null;
   #keydownListener = null;
@@ -360,6 +385,17 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       toggleEffect: ParagonCharacterSheet.#onToggleEffect,
       editEffect: ParagonCharacterSheet.#onEditEffect,
       createEffect: ParagonCharacterSheet.#onCreateEffect,
+      setSkillsFilter: ParagonCharacterSheet.#onSetSkillsFilter,
+      toggleSkillsEdit: ParagonCharacterSheet.#onToggleSkillsEdit,
+      toggleSkillTraining: ParagonCharacterSheet.#onToggleSkillTraining,
+      createOficio: ParagonCharacterSheet.#onCreateOficio,
+      deleteCustomSkill: ParagonCharacterSheet.#onDeleteCustomSkill,
+      setPowersCategory: ParagonCharacterSheet.#onSetPowersCategory,
+      createPower: ParagonCharacterSheet.#onCreatePower,
+      setSpellsCircle: ParagonCharacterSheet.#onSetSpellsCircle,
+      createSpell: ParagonCharacterSheet.#onCreateSpell,
+      toggleSpellPrepared: ParagonCharacterSheet.#onToggleSpellPrepared,
+      syncSpellDC: ParagonCharacterSheet.#onSyncSpellDC,
     },
   };
 
@@ -371,6 +407,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         ".paragon-col-stage",
         ".paragon-bag-viewport",
         ".paragon-combat-layout",
+        ".paragon-m3-layout",
       ],
     },
   };
@@ -941,6 +978,126 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       label: ABILITY_LABELS[k].abbr,
     }));
 
+    // M3: Skills (all standard + custom Ofícios)
+    const skillSearch = this.#searchTerms.skills.trim().toLowerCase();
+    const allSkills = Object.entries(system.pericias ?? {})
+      .filter(([key, sk]) => sk && key !== "ofic")
+      .map(([key, sk]) => {
+        const cfgLabel = CONFIG.T20?.pericias?.[key]?.label;
+        const label = sk.label || (cfgLabel ? game.i18n.localize(cfgLabel) : key.toUpperCase());
+        const atrKey = sk.atributo || "for";
+        return {
+          key,
+          label,
+          atributo: atrKey,
+          atributoAbbr: ABILITY_LABELS[atrKey]?.abbr || atrKey.toUpperCase(),
+          outros: Number(sk.outros) || 0,
+          value: Number(sk.value) || 0,
+          signed: formatSigned(sk.value ?? 0),
+          treinado: Boolean(sk.treinado),
+          st: Boolean(sk.st),
+          pda: Boolean(sk.pda),
+          custom: Boolean(sk.custom || /^ofi[1-9]$|^_pc[1-9]$/.test(key)),
+        };
+      })
+      .sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
+
+    const filteredSkills = allSkills.filter((sk) => {
+      if (this.#skillsFilter === "trained" && !sk.treinado) return false;
+      if (skillSearch && !sk.label.toLowerCase().includes(skillSearch)) return false;
+      return true;
+    });
+
+    // M3: Powers grouped by type
+    const powerSearch = this.#searchTerms.powers.trim().toLowerCase();
+    const allPowers = (actor.itemTypes.poder ?? []).map((item) => {
+      const tipoKey = item.system?.tipo || "geral";
+      const tipoLabel = item.labels?.tipo
+        || (CONFIG.T20?.powerType?.[tipoKey] ? game.i18n.localize(CONFIG.T20.powerType[tipoKey]) : null)
+        || game.i18n.localize("PARAGON.Powers.OtherCategory");
+      return {
+        id: item.id,
+        name: item.name,
+        img: item.img || "icons/svg/aura.svg",
+        tipoKey,
+        tipoLabel,
+        subtipo: item.labels?.subtipo || item.system?.subtipo || "",
+        activation: formatActivationSummary(item),
+      };
+    });
+
+    const powerCategoryMap = new Map();
+    for (const p of allPowers) {
+      if (!powerCategoryMap.has(p.tipoKey)) powerCategoryMap.set(p.tipoKey, p.tipoLabel);
+    }
+    const powerCategories = [
+      { key: "all", label: game.i18n.localize("PARAGON.Powers.All"), active: this.#powersCategory === "all" },
+      ...[...powerCategoryMap.entries()]
+        .sort((a, b) => a[1].localeCompare(b[1], "pt-BR"))
+        .map(([key, label]) => ({ key, label, active: this.#powersCategory === key })),
+    ];
+
+    const groupedPowersMap = new Map();
+    for (const p of allPowers) {
+      if (this.#powersCategory !== "all" && p.tipoKey !== this.#powersCategory) continue;
+      if (powerSearch && !p.name.toLowerCase().includes(powerSearch) && !p.subtipo.toLowerCase().includes(powerSearch)) {
+        continue;
+      }
+      if (!groupedPowersMap.has(p.tipoKey)) {
+        groupedPowersMap.set(p.tipoKey, { key: p.tipoKey, label: p.tipoLabel, items: [] });
+      }
+      groupedPowersMap.get(p.tipoKey).items.push(p);
+    }
+    const powerGroups = [...groupedPowersMap.values()]
+      .sort((a, b) => a.label.localeCompare(b.label, "pt-BR"))
+      .map((g) => ({ ...g, items: g.items.sort((a, b) => a.name.localeCompare(b.name, "pt-BR")) }));
+
+    // M3: Grimoire grouped by circle (1..5)
+    const spellSearch = this.#searchTerms.spells.trim().toLowerCase();
+    const allSpells = (actor.itemTypes.magia ?? []).map((item) => {
+      const circle = Math.max(1, Math.min(5, Number(item.system?.circulo) || 1));
+      const schoolKey = item.system?.escola;
+      const school = item.labels?.escola
+        || (schoolKey && CONFIG.T20?.spellSchools?.[schoolKey] ? game.i18n.localize(CONFIG.T20.spellSchools[schoolKey]) : schoolKey || "");
+      const saveCD = Number(item.system?.resistencia?.cd) || null;
+      return {
+        id: item.id,
+        name: item.name,
+        img: item.img || "icons/svg/daze.svg",
+        circle,
+        school,
+        activation: formatActivationSummary(item),
+        prepared: Boolean(item.system?.preparada),
+        saveCD,
+      };
+    });
+
+    const spellCircleFilters = [
+      { key: "all", label: game.i18n.localize("PARAGON.Spells.AllCircles"), active: this.#spellsCircle === "all" },
+      ...[1, 2, 3, 4, 5].map((c) => ({
+        key: String(c),
+        label: `${c}º`,
+        active: this.#spellsCircle === String(c),
+        count: allSpells.filter((s) => s.circle === c).length,
+      })),
+    ];
+
+    const spellGroups = [1, 2, 3, 4, 5]
+      .filter((c) => this.#spellsCircle === "all" || this.#spellsCircle === String(c))
+      .map((c) => {
+        const items = allSpells
+          .filter((s) => s.circle === c)
+          .filter((s) => !spellSearch || s.name.toLowerCase().includes(spellSearch) || s.school.toLowerCase().includes(spellSearch))
+          .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+        return {
+          circle: c,
+          cost: SPELL_CIRCLE_COSTS[c] ?? 1,
+          items,
+        };
+      })
+      .filter((g) => g.items.length > 0 || this.#spellsCircle === String(g.circle));
+
+    const totalSpellDC = baseDC > 0 ? baseDC + castAttrMod : 10 + castAttrMod;
     const traits = buildTraitsContext(system);
 
     const tokenDoc = actor.token || actor.prototypeToken;
@@ -1006,6 +1163,19 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       inventoryItems: filteredInventory,
       emptyCells,
       effects,
+      skillsList: filteredSkills,
+      skillsFilter: this.#skillsFilter,
+      skillsEditMode: this.#skillsEditMode,
+      skillsSearch: this.#searchTerms.skills,
+      powerCategories,
+      powerGroups,
+      powersSearch: this.#searchTerms.powers,
+      spellCircleFilters,
+      spellGroups,
+      spellsSearch: this.#searchTerms.spells,
+      castAbilityKey: castAttrKey || "",
+      baseSpellDC: baseDC,
+      totalSpellDC,
       tabs,
       activeTab: this.#activeTab,
     };
@@ -1262,6 +1432,20 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
           return;
         }
         item.sheet?.render(true);
+      });
+    });
+
+    // Live search filters for Skills, Powers, and Spells (updates DOM in-place without losing focus)
+    this.element.querySelectorAll("input[data-paragon-search]").forEach((input) => {
+      input.addEventListener("input", () => {
+        const scope = input.dataset.paragonSearch;
+        const term = input.value;
+        this.#searchTerms[scope] = term;
+        const needle = term.trim().toLowerCase();
+        this.element.querySelectorAll(`[data-search-scope="${scope}"]`).forEach((row) => {
+          const hay = (row.dataset.searchText || "").toLowerCase();
+          row.hidden = Boolean(needle && !hay.includes(needle));
+        });
       });
     });
 
@@ -1739,5 +1923,132 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       },
     ]);
     created?.sheet?.render(true);
+  }
+
+  static #onSetSkillsFilter(event, target) {
+    const filter = target.dataset.filter;
+    if (!filter || filter === this.#skillsFilter) return;
+    this.#skillsFilter = filter;
+    this.render();
+  }
+
+  static #onToggleSkillsEdit() {
+    this.#skillsEditMode = !this.#skillsEditMode;
+    this.render();
+  }
+
+  static async #onToggleSkillTraining(event, target) {
+    if (!this.isEditable) return;
+    const key = target.dataset.skill;
+    const sk = this.document.system?.pericias?.[key];
+    if (!sk) return;
+    await this.document.update({ [`system.pericias.${key}.treinado`]: !sk.treinado });
+  }
+
+  static async #onCreateOficio() {
+    if (!this.isEditable) return;
+    const input = this.element?.querySelector("#paragon-oficio-input");
+    let rawLabel = input?.value?.trim() || "";
+    if (!rawLabel) return;
+
+    const oficioPrefix = game.i18n.localize("T20.SkillOfic");
+    const label = rawLabel.toLowerCase().includes(oficioPrefix.toLowerCase())
+      ? rawLabel
+      : `${oficioPrefix}: ${rawLabel}`;
+
+    const pericias = this.document.system?.pericias ?? {};
+    const used = new Set(
+      Object.keys(pericias)
+        .filter((k) => /^ofi[1-9]$/.test(k))
+        .map((k) => Number(k.slice(3))),
+    );
+    const nextNum = [1, 2, 3, 4, 5, 6, 7, 8, 9].find((n) => !used.has(n));
+    if (!nextNum) {
+      ui.notifications?.warn(game.i18n.localize("PARAGON.Skills.OficioLimit"));
+      return;
+    }
+
+    await this.document.update({
+      [`system.pericias.ofi${nextNum}`]: {
+        label,
+        custom: true,
+        atributo: "int",
+        st: true,
+        treinado: 1,
+        outros: 0,
+      },
+    });
+  }
+
+  static async #onDeleteCustomSkill(event, target) {
+    if (!this.isEditable) return;
+    const key = target.dataset.skill;
+    if (!key || !this.document.system?.pericias?.[key]) return;
+    await this.document.update({ [`system.pericias.-=${key}`]: null });
+  }
+
+  static #onSetPowersCategory(event, target) {
+    const category = target.dataset.category;
+    if (!category || category === this.#powersCategory) return;
+    this.#powersCategory = category;
+    this.render();
+  }
+
+  static async #onCreatePower() {
+    if (!this.isEditable) return;
+    const tipo = this.#powersCategory !== "all" ? this.#powersCategory : "geral";
+    const [created] = await this.document.createEmbeddedDocuments("Item", [
+      {
+        name: game.i18n.localize("PARAGON.Powers.NewPower"),
+        type: "poder",
+        system: { tipo },
+      },
+    ]);
+    created?.sheet?.render(true);
+  }
+
+  static #onSetSpellsCircle(event, target) {
+    const circle = target.dataset.circle;
+    if (!circle || circle === this.#spellsCircle) return;
+    this.#spellsCircle = circle;
+    this.render();
+  }
+
+  static async #onCreateSpell(event, target) {
+    if (!this.isEditable) return;
+    const circle = Math.max(1, Math.min(5, Number(target.dataset.circle) || 1));
+    const custo = SPELL_CIRCLE_COSTS[circle] ?? 1;
+    const castAttr = this.document.system?.attributes?.conjuracao || "";
+    const [created] = await this.document.createEmbeddedDocuments("Item", [
+      {
+        name: game.i18n.localize("PARAGON.Spells.NewSpell"),
+        type: "magia",
+        system: {
+          circulo: circle,
+          ativacao: { custo },
+          ...(castAttr ? { resistencia: { atributo: castAttr } } : {}),
+        },
+      },
+    ]);
+    created?.sheet?.render(true);
+  }
+
+  static async #onToggleSpellPrepared(event, target) {
+    if (!this.isEditable) return;
+    const itemId = target.closest("[data-item-id]")?.dataset.itemId;
+    const item = this.document.items.get(itemId);
+    if (!item || item.type !== "magia") return;
+    await item.update({ "system.preparada": !item.system?.preparada });
+  }
+
+  static async #onSyncSpellDC() {
+    if (!this.isEditable) return;
+    const castAttr = this.document.system?.attributes?.conjuracao;
+    if (!castAttr) return;
+    const updates = (this.document.itemTypes.magia ?? []).map((m) => ({
+      _id: m.id,
+      "system.resistencia.atributo": castAttr,
+    }));
+    if (updates.length) await this.document.updateEmbeddedDocuments("Item", updates);
   }
 }

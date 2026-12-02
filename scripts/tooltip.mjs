@@ -11,6 +11,7 @@ function localizeConfig(map, key) {
 function getItemSubtitle(item) {
   const t20 = CONFIG.T20 ?? {};
   const sys = item.system ?? {};
+  const labels = item.labels ?? {};
   const parts = [];
 
   if (item.type === "arma") {
@@ -27,6 +28,16 @@ function getItemSubtitle(item) {
     if (typeof sys.subtipo === "string" && sys.subtipo.trim()) parts.push(sys.subtipo.trim());
   } else if (item.type === "tesouro") {
     parts.push(game.i18n.localize("PARAGON.Tooltip.Types.tesouro"));
+  } else if (item.type === "poder") {
+    parts.push(game.i18n.localize("PARAGON.Tooltip.Types.poder"));
+    if (labels.tipo) parts.push(labels.tipo);
+    if (labels.subtipo) parts.push(labels.subtipo);
+  } else if (item.type === "magia") {
+    const circle = Number(sys.circulo) || 1;
+    parts.push(`${circle}º ${game.i18n.localize("PARAGON.Spells.Circle")}`);
+    if (labels.escola) parts.push(labels.escola);
+    else if (sys.escola) parts.push(localizeConfig(t20.spellSchools, sys.escola));
+    if (labels.tipo) parts.push(labels.tipo);
   } else {
     parts.push(item.type);
   }
@@ -61,7 +72,7 @@ function getItemMetrics(item, { stackSpaces, weaponStats }) {
     if (penVal !== 0) {
       metrics.push({ label: game.i18n.localize("PARAGON.Tooltip.ArmorPenalty"), value: `${penVal}` });
     }
-  } else if (item.type === "consumivel") {
+  } else if (item.type === "consumivel" || item.type === "poder" || item.type === "magia") {
     const exec = sys.ativacao?.execucao;
     if (exec) {
       metrics.push({ label: game.i18n.localize("PARAGON.Tooltip.Execution"), value: localizeConfig(t20.abilityActivationTypes, exec) });
@@ -70,17 +81,40 @@ function getItemMetrics(item, { stackSpaces, weaponStats }) {
     if (cost > 0) {
       metrics.push({ label: game.i18n.localize("PARAGON.Header.PM"), value: `${cost} PM` });
     }
+    if (sys.alcance && sys.alcance !== "none") {
+      metrics.push({ label: game.i18n.localize("PARAGON.Tooltip.Range"), value: localizeConfig(t20.distanceUnits, sys.alcance) });
+    }
+    if (sys.duracao?.units && sys.duracao.units !== "none") {
+      const durVal = sys.duracao.value ? `${sys.duracao.value} ` : "";
+      metrics.push({
+        label: game.i18n.localize("PARAGON.Tooltip.Duration"),
+        value: `${durVal}${localizeConfig(t20.timePeriods, sys.duracao.units)}`,
+      });
+    }
+    if (item.type === "magia") {
+      if (sys.alvo) {
+        metrics.push({ label: game.i18n.localize("PARAGON.Tooltip.Target"), value: sys.alvo });
+      } else if (sys.area) {
+        metrics.push({ label: game.i18n.localize("PARAGON.Tooltip.Area"), value: sys.area });
+      }
+      if (sys.resistencia?.txt) {
+        const cdTxt = Number(sys.resistencia?.cd) > 0 ? ` (CD ${sys.resistencia.cd})` : "";
+        metrics.push({ label: game.i18n.localize("PARAGON.Tooltip.Save"), value: `${sys.resistencia.txt}${cdTxt}` });
+      }
+    }
   }
 
-  const qty = Number(sys.qtd) || 0;
-  if (qty > 0) {
-    metrics.push({ label: game.i18n.localize("PARAGON.Inventory.TooltipQty"), value: String(qty) });
-  }
-  metrics.push({ label: game.i18n.localize("PARAGON.Inventory.TooltipSpaces"), value: String(stackSpaces) });
+  if (["arma", "equipamento", "consumivel", "tesouro"].includes(item.type)) {
+    const qty = Number(sys.qtd) || 0;
+    if (qty > 0) {
+      metrics.push({ label: game.i18n.localize("PARAGON.Inventory.TooltipQty"), value: String(qty) });
+    }
+    metrics.push({ label: game.i18n.localize("PARAGON.Inventory.TooltipSpaces"), value: String(stackSpaces) });
 
-  const price = Number(sys.preco) || 0;
-  if (price > 0) {
-    metrics.push({ label: game.i18n.localize("PARAGON.Tooltip.Price"), value: `T$ ${price}` });
+    const price = Number(sys.preco) || 0;
+    if (price > 0) {
+      metrics.push({ label: game.i18n.localize("PARAGON.Tooltip.Price"), value: `T$ ${price}` });
+    }
   }
 
   return metrics;
@@ -100,7 +134,10 @@ function getWeaponPropertyTags(item) {
 
 function resolveActionHintKey(item, action) {
   if (action === "rollItem") {
-    return item.type === "consumivel" ? "PARAGON.Tooltip.HintConsumable" : "PARAGON.Tooltip.HintRollWeapon";
+    if (item.type === "magia") return "PARAGON.Tooltip.HintCastSpell";
+    if (item.type === "poder") return "PARAGON.Tooltip.HintUsePower";
+    if (item.type === "consumivel") return "PARAGON.Tooltip.HintConsumable";
+    return "PARAGON.Tooltip.HintRollWeapon";
   }
   if (action === "toggleEquip") return "PARAGON.Tooltip.HintEquippable";
   if (action === "editItem") return "PARAGON.Tooltip.HintDefault";

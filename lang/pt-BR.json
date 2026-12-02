@@ -137,8 +137,41 @@
     "Effects": {
       "NewName": "Novo Efeito"
     },
+    "Skills": {
+      "Search": "Buscar perícia...",
+      "All": "Todas",
+      "TrainedOnly": "Treinadas",
+      "EditMode": "Editar perícias",
+      "AddOficio": "Novo Ofício (ex.: Alquimia)",
+      "Add": "Adicionar",
+      "OficioLimit": "Limite máximo de 9 Ofícios atingido.",
+      "Legend": "* Somente treinada · + Sofre penalidade de armadura",
+      "ColSkill": "Perícia",
+      "ColAbility": "Atr.",
+      "ColOther": "Outros",
+      "ColTotal": "Total",
+      "Empty": "Nenhuma perícia encontrada para este filtro."
+    },
+    "Powers": {
+      "Search": "Buscar poder...",
+      "All": "Todos",
+      "AddPower": "Novo Poder",
+      "NewPower": "Novo Poder",
+      "OtherCategory": "Outros Poderes",
+      "Empty": "Nenhum poder encontrado. Arraste poderes dos compêndios para esta ficha."
+    },
+    "Spells": {
+      "Search": "Buscar magia...",
+      "AllCircles": "Todos",
+      "Circle": "Círculo",
+      "KeyAbility": "Atributo-Chave",
+      "SyncDC": "Sincronizar atributo nas magias",
+      "AddSpell": "Nova Magia",
+      "NewSpell": "Nova Magia",
+      "Prepared": "Preparada",
+      "Empty": "Nenhuma magia neste grimório. Arraste magias dos compêndios para esta ficha."
+    },
     "Milestones": {
-      "ComingM3": "Aba completa planejada para o Marco 3.",
       "ComingM4": "Biografia & Diário com ProseMirror planejada para o Marco 4."
     },
     "Tooltip": {
@@ -146,16 +179,24 @@
         "arma": "Arma",
         "equipamento": "Equipamento",
         "consumivel": "Consumível",
-        "tesouro": "Tesouro"
+        "tesouro": "Tesouro",
+        "poder": "Poder",
+        "magia": "Magia"
       },
       "Range": "Alcance",
       "ArmorPenalty": "Penalidade",
       "Execution": "Execução",
+      "Duration": "Duração",
+      "Target": "Alvo",
+      "Area": "Área",
+      "Save": "Resistência",
       "Price": "Preço",
       "NoDescription": "Sem descrição registrada.",
       "PinHint": "Clique do meio ou pressione T para fixar e rolar",
       "HintEquippable": "Clique: equipar/desequipar · Botão direito: editar · Arraste para um slot ou hotbar",
       "HintRollWeapon": "Clique: rolar ataque · Botão direito: editar",
+      "HintUsePower": "Clique: usar poder · Botão direito: editar · Arraste para a hotbar",
+      "HintCastSpell": "Clique: lançar magia · Botão direito: editar · Arraste para a hotbar",
       "HintConsumable": "Clique: usar · Botão direito: editar · Arraste para a hotbar",
       "HintDefault": "Clique ou botão direito: abrir ficha do item"
     }

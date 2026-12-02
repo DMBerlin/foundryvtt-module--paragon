@@ -687,13 +687,344 @@
         </section>
       </div>
 
-    {{else if (eq activeTab "biography")}}
-      <div class="paragon-stub-wrap">
-        <section class="paragon-panel"><p class="paragon-empty-note">{{localize "PARAGON.Milestones.ComingM4"}}</p></section>
+    {{else if (eq activeTab "skills")}}
+      {{!-- Skills & Ofícios Tab --}}
+      <div class="paragon-m3-layout">
+        <div class="paragon-m3-toolbar">
+          <div class="paragon-search-box">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input
+              type="text"
+              value="{{skillsSearch}}"
+              data-paragon-search="skills"
+              placeholder="{{localize 'PARAGON.Skills.Search'}}"
+            />
+          </div>
+
+          <div class="paragon-filter-chips">
+            <button
+              type="button"
+              class="paragon-chip-toggle {{#if (eq skillsFilter 'all')}}is-active{{/if}}"
+              data-action="setSkillsFilter"
+              data-filter="all"
+            >{{localize "PARAGON.Skills.All"}}</button>
+            <button
+              type="button"
+              class="paragon-chip-toggle {{#if (eq skillsFilter 'trained')}}is-active{{/if}}"
+              data-action="setSkillsFilter"
+              data-filter="trained"
+            >{{localize "PARAGON.Skills.TrainedOnly"}}</button>
+          </div>
+
+          {{#if editable}}
+            <button
+              type="button"
+              class="paragon-small-btn {{#if skillsEditMode}}is-active{{/if}}"
+              data-action="toggleSkillsEdit"
+            >
+              <i class="fa-solid fa-sliders"></i>
+              <span>{{localize "PARAGON.Skills.EditMode"}}</span>
+            </button>
+          {{/if}}
+        </div>
+
+        <section class="paragon-panel">
+          <div class="paragon-skills-grid">
+            {{#if skillsList.length}}
+              {{#each skillsList as |sk|}}
+                <div
+                  class="paragon-skill-row {{#if sk.treinado}}is-trained{{/if}}"
+                  data-search-scope="skills"
+                  data-search-text="{{sk.label}}"
+                >
+                  <button
+                    type="button"
+                    class="paragon-skill-train {{#if sk.treinado}}is-trained{{/if}}"
+                    data-action="toggleSkillTraining"
+                    data-skill="{{sk.key}}"
+                    title="{{localize 'T20.Trained'}}"
+                    {{disabled (not ../editable)}}
+                  >
+                    <i class="{{#if sk.treinado}}fa-solid fa-star{{else}}fa-regular fa-circle{{/if}}"></i>
+                  </button>
+
+                  <button type="button" class="paragon-skill-roll" data-action="rollSkill" data-skill="{{sk.key}}">
+                    <span class="paragon-skill-name">
+                      {{sk.label}}{{#if sk.st}}*{{/if}}{{#if sk.pda}}+{{/if}}
+                    </span>
+                  </button>
+
+                  {{#if (and ../skillsEditMode ../editable)}}
+                    <select class="paragon-skill-atr-select" name="system.pericias.{{sk.key}}.atributo">
+                      {{#each ../defenseAbilityOptions as |opt|}}
+                        <option value="{{opt.value}}" {{#if (eq opt.value sk.atributo)}}selected{{/if}}>{{opt.label}}</option>
+                      {{/each}}
+                    </select>
+                    <input
+                      class="paragon-skill-outros"
+                      type="number"
+                      name="system.pericias.{{sk.key}}.outros"
+                      value="{{sk.outros}}"
+                      title="{{localize 'PARAGON.Skills.ColOther'}}"
+                    />
+                    {{#if sk.custom}}
+                      <button
+                        type="button"
+                        class="paragon-row-action"
+                        data-action="deleteCustomSkill"
+                        data-skill="{{sk.key}}"
+                        title="{{localize 'T20.Delete'}}"
+                      ><i class="fa-solid fa-trash"></i></button>
+                    {{/if}}
+                  {{else}}
+                    <span class="paragon-skill-atr">{{sk.atributoAbbr}}</span>
+                  {{/if}}
+
+                  <button type="button" class="paragon-skill-total" data-action="rollSkill" data-skill="{{sk.key}}">
+                    {{sk.signed}}
+                  </button>
+                </div>
+              {{/each}}
+            {{else}}
+              <p class="paragon-empty-note">{{localize "PARAGON.Skills.Empty"}}</p>
+            {{/if}}
+          </div>
+
+          <footer class="paragon-skills-footer">
+            <span class="paragon-muted">{{localize "PARAGON.Skills.Legend"}}</span>
+            {{#if editable}}
+              <div class="paragon-oficio-add">
+                <input
+                  id="paragon-oficio-input"
+                  type="text"
+                  placeholder="{{localize 'PARAGON.Skills.AddOficio'}}"
+                />
+                <button type="button" class="paragon-small-btn" data-action="createOficio">
+                  <i class="fa-solid fa-plus"></i>
+                  <span>{{localize "PARAGON.Skills.Add"}}</span>
+                </button>
+              </div>
+            {{/if}}
+          </footer>
+        </section>
       </div>
+
+    {{else if (eq activeTab "powers")}}
+      {{!-- Powers Tab --}}
+      <div class="paragon-m3-layout">
+        <div class="paragon-m3-toolbar">
+          <div class="paragon-search-box">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input
+              type="text"
+              value="{{powersSearch}}"
+              data-paragon-search="powers"
+              placeholder="{{localize 'PARAGON.Powers.Search'}}"
+            />
+          </div>
+
+          <div class="paragon-filter-chips">
+            {{#each powerCategories as |cat|}}
+              <button
+                type="button"
+                class="paragon-chip-toggle {{#if cat.active}}is-active{{/if}}"
+                data-action="setPowersCategory"
+                data-category="{{cat.key}}"
+              >{{cat.label}}</button>
+            {{/each}}
+          </div>
+
+          {{#if editable}}
+            <button type="button" class="paragon-small-btn" data-action="createPower">
+              <i class="fa-solid fa-plus"></i>
+              <span>{{localize "PARAGON.Powers.AddPower"}}</span>
+            </button>
+          {{/if}}
+        </div>
+
+        {{#if powerGroups.length}}
+          {{#each powerGroups as |group|}}
+            <section class="paragon-panel">
+              <header class="paragon-panel-header">
+                <h2>{{group.label}} <em class="paragon-tab-count">{{group.items.length}}</em></h2>
+              </header>
+              <ul class="paragon-item-list">
+                {{#each group.items as |power|}}
+                  <li
+                    class="paragon-item-row draggable"
+                    draggable="true"
+                    data-item-id="{{power.id}}"
+                    data-search-scope="powers"
+                    data-search-text="{{power.name}} {{power.subtipo}}"
+                  >
+                    <button type="button" class="paragon-item-roll" data-action="rollItem" aria-label="{{power.name}}">
+                      <img
+                        class="paragon-item-icon"
+                        src="{{power.img}}"
+                        alt="{{power.name}}"
+                        data-item-id="{{power.id}}"
+                        data-paragon-tooltip="item"
+                        data-tooltip-action="rollItem"
+                      />
+                      <div class="paragon-item-info">
+                        <span class="paragon-item-name">
+                          {{power.name}}
+                          {{#if power.subtipo}}<span class="paragon-badge">{{power.subtipo}}</span>{{/if}}
+                        </span>
+                        {{#if power.activation}}
+                          <span class="paragon-item-sub">{{power.activation}}</span>
+                        {{/if}}
+                      </div>
+                    </button>
+                    <button type="button" class="paragon-row-action" data-action="editItem" title="{{localize 'T20.Edit'}}">
+                      <i class="fa-solid fa-pen"></i>
+                    </button>
+                    {{#if ../../editable}}
+                      <button type="button" class="paragon-row-action" data-action="deleteItem" title="{{localize 'T20.Delete'}}">
+                        <i class="fa-solid fa-trash"></i>
+                      </button>
+                    {{/if}}
+                  </li>
+                {{/each}}
+              </ul>
+            </section>
+          {{/each}}
+        {{else}}
+          <section class="paragon-panel">
+            <p class="paragon-empty-note">{{localize "PARAGON.Powers.Empty"}}</p>
+          </section>
+        {{/if}}
+      </div>
+
+    {{else if (eq activeTab "spells")}}
+      {{!-- Grimoire Tab --}}
+      <div class="paragon-m3-layout">
+        <div class="paragon-m3-toolbar">
+          <div class="paragon-search-box">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input
+              type="text"
+              value="{{spellsSearch}}"
+              data-paragon-search="spells"
+              placeholder="{{localize 'PARAGON.Spells.Search'}}"
+            />
+          </div>
+
+          <div class="paragon-filter-chips">
+            {{#each spellCircleFilters as |cf|}}
+              <button
+                type="button"
+                class="paragon-chip-toggle {{#if cf.active}}is-active{{/if}}"
+                data-action="setSpellsCircle"
+                data-circle="{{cf.key}}"
+              >{{cf.label}}</button>
+            {{/each}}
+          </div>
+
+          <div class="paragon-spell-dc-bar">
+            <span class="paragon-muted">{{localize "PARAGON.Header.SpellDC"}} <strong>{{totalSpellDC}}</strong></span>
+            <select name="system.attributes.conjuracao" title="{{localize 'PARAGON.Spells.KeyAbility'}}" {{disabled (not editable)}}>
+              {{#each defenseAbilityOptions as |opt|}}
+                <option value="{{opt.value}}" {{#if (eq opt.value ../castAbilityKey)}}selected{{/if}}>{{opt.label}}</option>
+              {{/each}}
+            </select>
+            {{#if editable}}
+              <button type="button" class="paragon-row-action" data-action="syncSpellDC" title="{{localize 'PARAGON.Spells.SyncDC'}}">
+                <i class="fa-solid fa-arrows-rotate"></i>
+              </button>
+            {{/if}}
+          </div>
+        </div>
+
+        {{#if spellGroups.length}}
+          {{#each spellGroups as |group|}}
+            <section class="paragon-panel">
+              <header class="paragon-panel-header">
+                <h2>
+                  {{group.circle}}º {{localize "PARAGON.Spells.Circle"}}
+                  <em class="paragon-tab-count">{{group.cost}} PM</em>
+                </h2>
+                {{#if ../editable}}
+                  <button type="button" class="paragon-small-btn" data-action="createSpell" data-circle="{{group.circle}}">
+                    <i class="fa-solid fa-plus"></i>
+                    <span>{{localize "PARAGON.Spells.AddSpell"}}</span>
+                  </button>
+                {{/if}}
+              </header>
+              {{#if group.items.length}}
+                <ul class="paragon-item-list">
+                  {{#each group.items as |spell|}}
+                    <li
+                      class="paragon-item-row draggable {{#if spell.prepared}}is-equipped{{/if}}"
+                      draggable="true"
+                      data-item-id="{{spell.id}}"
+                      data-search-scope="spells"
+                      data-search-text="{{spell.name}} {{spell.school}}"
+                    >
+                      <button
+                        type="button"
+                        class="paragon-spell-prep {{#if spell.prepared}}is-prepared{{/if}}"
+                        data-action="toggleSpellPrepared"
+                        title="{{localize 'PARAGON.Spells.Prepared'}}"
+                        {{disabled (not ../../editable)}}
+                      >
+                        <i class="fa-solid fa-sun"></i>
+                      </button>
+                      <button type="button" class="paragon-item-roll" data-action="rollItem" aria-label="{{spell.name}}">
+                        <img
+                          class="paragon-item-icon"
+                          src="{{spell.img}}"
+                          alt="{{spell.name}}"
+                          data-item-id="{{spell.id}}"
+                          data-paragon-tooltip="item"
+                          data-tooltip-action="rollItem"
+                        />
+                        <div class="paragon-item-info">
+                          <span class="paragon-item-name">
+                            {{spell.name}}
+                            {{#if spell.school}}<span class="paragon-badge">{{spell.school}}</span>{{/if}}
+                            {{#if spell.saveCD}}<span class="paragon-badge">CD {{spell.saveCD}}</span>{{/if}}
+                          </span>
+                          {{#if spell.activation}}
+                            <span class="paragon-item-sub">{{spell.activation}}</span>
+                          {{/if}}
+                        </div>
+                      </button>
+                      <button type="button" class="paragon-row-action" data-action="editItem" title="{{localize 'T20.Edit'}}">
+                        <i class="fa-solid fa-pen"></i>
+                      </button>
+                      {{#if ../../editable}}
+                        <button type="button" class="paragon-row-action" data-action="deleteItem" title="{{localize 'T20.Delete'}}">
+                          <i class="fa-solid fa-trash"></i>
+                        </button>
+                      {{/if}}
+                    </li>
+                  {{/each}}
+                </ul>
+              {{else}}
+                <p class="paragon-empty-note">{{localize "PARAGON.Spells.Empty"}}</p>
+              {{/if}}
+            </section>
+          {{/each}}
+        {{else}}
+          <section class="paragon-panel">
+            <header class="paragon-panel-header">
+              <h2>{{localize "PARAGON.Tabs.Spells"}}</h2>
+              {{#if editable}}
+                <button type="button" class="paragon-small-btn" data-action="createSpell" data-circle="1">
+                  <i class="fa-solid fa-plus"></i>
+                  <span>{{localize "PARAGON.Spells.AddSpell"}}</span>
+                </button>
+              {{/if}}
+            </header>
+            <p class="paragon-empty-note">{{localize "PARAGON.Spells.Empty"}}</p>
+          </section>
+        {{/if}}
+      </div>
+
     {{else}}
       <div class="paragon-stub-wrap">
-        <section class="paragon-panel"><p class="paragon-empty-note">{{localize "PARAGON.Milestones.ComingM3"}}</p></section>
+        <section class="paragon-panel"><p class="paragon-empty-note">{{localize "PARAGON.Milestones.ComingM4"}}</p></section>
       </div>
     {{/if}}
   </div>

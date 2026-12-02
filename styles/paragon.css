@@ -1806,6 +1806,283 @@
   color: #9e9183;
 }
 
+/* M3: Skills, Powers & Grimoire Layouts */
+.paragon-m3-layout {
+  padding: 0.9rem 1.2rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  height: 100%;
+  min-height: 0;
+}
+
+.paragon-m3-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.55rem 0.75rem;
+  background: var(--pg-surface);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 7px;
+}
+
+.paragon-search-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.55rem;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 5px;
+  min-width: 185px;
+  flex: 1 1 190px;
+  max-width: 280px;
+}
+
+.paragon-search-box i {
+  font-size: 0.76rem;
+  color: var(--pg-text-muted);
+}
+
+.paragon-search-box input {
+  width: 100%;
+  height: 1.45rem;
+  background: transparent;
+  border: none;
+  color: var(--pg-text-primary);
+  font-size: 0.84rem;
+  padding: 0;
+}
+
+.paragon-search-box input:focus {
+  box-shadow: none;
+}
+
+.paragon-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.paragon-chip-toggle {
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--pg-border-faint);
+  background: rgba(0, 0, 0, 0.26);
+  color: var(--pg-text-muted);
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.paragon-chip-toggle:hover {
+  color: var(--pg-text-primary);
+  border-color: var(--pg-border);
+}
+
+.paragon-chip-toggle.is-active {
+  color: var(--pg-accent-bright);
+  border-color: var(--pg-accent);
+  background: rgba(243, 215, 150, 0.14);
+}
+
+.paragon-small-btn.is-active {
+  border-color: var(--pg-accent);
+  color: var(--pg-accent-bright);
+  background: rgba(243, 215, 150, 0.14);
+}
+
+/* Skills 2-Column Grid */
+.paragon-skills-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem 0.75rem;
+}
+
+.paragon-skill-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.22rem 0.45rem;
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 5px;
+}
+
+.paragon-skill-row.is-trained {
+  border-color: var(--pg-border);
+  background: rgba(110, 42, 34, 0.18);
+}
+
+.paragon-skill-train {
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: 0 0 1.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  color: var(--pg-text-dim);
+  font-size: 0.74rem;
+  cursor: pointer;
+  padding: 0;
+}
+
+.paragon-skill-train.is-trained {
+  color: var(--pg-accent);
+}
+
+.paragon-skill-roll {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  background: transparent;
+  border: none;
+  color: var(--pg-text-primary);
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+  padding: 0.15rem 0;
+}
+
+.paragon-skill-roll:hover {
+  color: var(--pg-accent-bright);
+}
+
+.paragon-skill-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paragon-skill-atr {
+  font-family: var(--pg-font-display);
+  font-size: 0.72rem;
+  color: var(--pg-text-muted);
+  min-width: 2.2rem;
+  text-align: center;
+}
+
+.paragon-skill-atr-select {
+  height: 1.45rem;
+  font-size: 0.72rem;
+  background: rgba(0, 0, 0, 0.4);
+  color: var(--pg-text-prose);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 4px;
+  padding: 0 0.2rem;
+}
+
+.paragon-skill-outros {
+  width: 2.5rem;
+  height: 1.45rem;
+  text-align: center;
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 4px;
+  color: var(--pg-text-primary);
+  font-size: 0.78rem;
+  padding: 0;
+}
+
+.paragon-skill-total {
+  min-width: 2.4rem;
+  height: 1.6rem;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(243, 215, 150, 0.1);
+  border: 1px solid var(--pg-border);
+  border-radius: 4px;
+  color: var(--pg-accent-bright);
+  font-family: var(--pg-font-display);
+  font-weight: 700;
+  font-size: 0.84rem;
+  cursor: pointer;
+  padding: 0 0.3rem;
+}
+
+.paragon-skill-total:hover {
+  border-color: var(--pg-accent);
+  background: rgba(243, 215, 150, 0.2);
+}
+
+.paragon-skills-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--pg-border-faint);
+}
+
+.paragon-oficio-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.paragon-oficio-add input {
+  width: 13.5rem;
+  height: 1.85rem;
+  padding: 0 0.5rem;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 4px;
+  color: var(--pg-text-primary);
+  font-size: 0.8rem;
+}
+
+/* Grimoire DC Bar & Prepared Toggle */
+.paragon-spell-dc-bar {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.paragon-spell-dc-bar strong {
+  font-family: var(--pg-font-display);
+  color: var(--pg-accent);
+}
+
+.paragon-spell-dc-bar select {
+  height: 1.75rem;
+  padding: 0 0.35rem;
+  background: rgba(0, 0, 0, 0.38);
+  border: 1px solid var(--pg-border);
+  border-radius: 4px;
+  color: var(--pg-text-primary);
+  font-size: 0.78rem;
+}
+
+.paragon-spell-prep {
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: 0 0 1.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  color: var(--pg-text-dim);
+  font-size: 0.82rem;
+  cursor: pointer;
+  padding: 0;
+}
+
+.paragon-spell-prep.is-prepared {
+  color: var(--pg-accent-bright);
+  text-shadow: 0 0 8px var(--pg-accent-glow);
+}
+
 /* Container query reacts to the sheet window width, not the browser viewport */
 @container paragon-content (max-width: 960px) {
   .paragon-wotr-grid {
@@ -1817,5 +2094,9 @@
     overflow-y: visible;
     border-right: none;
     border-bottom: 1px solid var(--pg-border-faint);
+  }
+
+  .paragon-skills-grid {
+    grid-template-columns: 1fr;
   }
 }
