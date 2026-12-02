@@ -1046,7 +1046,7 @@
     inset 0 0 12px rgba(243, 215, 150, 0.14);
   pointer-events: none;
   opacity: 0.2;
-  animation: paragon-token-pulse 4.2s ease-in-out infinite;
+  animation: paragon-token-pulse 1.5s ease-in-out infinite;
 }
 
 @keyframes paragon-token-pulse {
