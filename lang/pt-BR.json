@@ -52,6 +52,7 @@
       "Origin": "Origem",
       "Deity": "Divindade",
       "NoClass": "Sem classe",
+      "ClassHint": "Clique: editar classe · Botão direito: remover",
       "PV": "PV",
       "PM": "PM",
       "Temp": "Temp",

@@ -1117,13 +1117,20 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       window.addEventListener("resize", this.#resizeListener);
     }
 
-    // Right-click on any item opens its sheet
+    // Right-click on class rows removes the class (with confirmation); other items open their sheet
     this.element.querySelectorAll("[data-item-id]").forEach((el) => {
-      el.addEventListener("contextmenu", (ev) => {
+      el.addEventListener("contextmenu", async (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
         const item = this.document.items.get(el.dataset.itemId);
-        item?.sheet?.render(true);
+        if (!item) return;
+        if (el.classList.contains("paragon-class-row")) {
+          if (!this.isEditable) return;
+          if (typeof item.deleteDialog === "function") await item.deleteDialog();
+          else await item.delete();
+          return;
+        }
+        item.sheet?.render(true);
       });
     });
 
