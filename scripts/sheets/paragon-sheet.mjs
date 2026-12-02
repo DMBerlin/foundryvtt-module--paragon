@@ -1669,6 +1669,20 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         },
       },
       {
+        label: "PARAGON.ContextMenu.SendToChat",
+        icon: '<i class="fa-solid fa-comment-dots"></i>',
+        visible: (target) => {
+          const item = this.#getItemFromTarget(target);
+          return Boolean(item && typeof item.displayCard === "function");
+        },
+        onClick: async (event, target) => {
+          const item = this.#getItemFromTarget(target);
+          if (item && typeof item.displayCard === "function") {
+            await item.displayCard({ options: { itemId: item.id } });
+          }
+        },
+      },
+      {
         label: "PARAGON.ContextMenu.Edit",
         icon: '<i class="fa-solid fa-pen"></i>',
         visible: (target) => Boolean(this.#getItemFromTarget(target)),
@@ -1741,11 +1755,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         {
           jQuery: false,
           fixed: true,
-          onOpen: () => {
-            this.#cancelItemTooltip();
-            const menuEl = this.#itemContextMenu?.element ?? document.getElementById("context-menu");
-            menuEl?.classList.add("paragon-context-menu");
-          },
+          classes: ["paragon-context-menu"],
+          onOpen: () => this.#cancelItemTooltip(),
         },
       );
     }

@@ -192,11 +192,12 @@
       "Equip": "Equipar",
       "Unequip": "Desequipar",
       "Use": "Usar / Rolar",
+      "SendToChat": "Mostrar no chat",
       "Edit": "Editar",
       "Duplicate": "Duplicar",
       "CopySuffix": "Cópia",
-      "Delete": "Excluir…",
-      "DeleteStack": "Excluir pilha…"
+      "Delete": "Excluir",
+      "DeleteStack": "Excluir pilha"
     },
     "Tooltip": {
       "Types": {

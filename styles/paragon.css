@@ -1917,6 +1917,7 @@
   min-width: 170px;
 }
 
+#context-menu.paragon-context-menu menu.context-items,
 #context-menu.paragon-context-menu ol.context-items {
   margin: 0;
   padding: 0;
@@ -1951,21 +1952,29 @@
   text-shadow: none;
 }
 
+#context-menu.paragon-context-menu li.context-item.paragon-ctx-danger,
+#context-menu.paragon-context-menu li.context-item.paragon-ctx-danger span {
+  color: #e87a6b;
+}
+
 #context-menu.paragon-context-menu li.context-item.paragon-ctx-danger {
   border-top: 1px solid rgba(232, 220, 200, 0.16);
   border-radius: 0 0 4px 4px;
   margin-top: 0.2rem;
   padding-top: 0.4rem;
-  color: #e87a6b;
 }
 
 #context-menu.paragon-context-menu li.context-item.paragon-ctx-danger i {
   color: #d95d4c;
 }
 
-#context-menu.paragon-context-menu li.context-item.paragon-ctx-danger:hover {
-  background: rgba(145, 34, 28, 0.45);
+#context-menu.paragon-context-menu li.context-item.paragon-ctx-danger:hover,
+#context-menu.paragon-context-menu li.context-item.paragon-ctx-danger:hover span {
   color: #ffb2a7;
+}
+
+#context-menu.paragon-context-menu li.context-item.paragon-ctx-danger:hover {
+  background: rgba(145, 34, 28, 0.48);
 }
 
 .pg-tt-tag {
