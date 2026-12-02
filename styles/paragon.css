@@ -2443,11 +2443,21 @@
   font-size: 0.86rem;
 }
 
-/* Native Foundry v14 <prose-mirror> themed in Clay & Ember */
+/* Native Foundry v14 <prose-mirror> themed in Clay & Ember (preserves Foundry's flex + menu-container layout) */
 .paragon-prosemirror {
+  --menu-background: rgba(14, 9, 8, 0.92);
+  --dropdown-background: #1d1211;
+  --dropdown-border: var(--pg-border);
+  --dialog-background: #1a100e;
+  --dialog-border: var(--pg-border);
+  --color-control-hover: rgba(243, 215, 150, 0.14);
+  --color-form-label-hover: var(--pg-accent-bright);
+  --button-text-color: var(--pg-accent);
+  --menu-button-height: 26px;
+  --menu-padding: 6px;
+  --min-height: 170px;
   position: relative;
-  display: block;
-  min-height: 170px;
+  gap: 0;
   background: rgba(0, 0, 0, 0.26);
   border: 1px solid var(--pg-border-faint);
   border-radius: 6px;
@@ -2458,18 +2468,37 @@
   line-height: 1.5;
 }
 
+.paragon-prosemirror.active {
+  min-height: clamp(250px, 42vh, 420px);
+}
+
+.paragon-prosemirror.active:focus-within {
+  border-color: var(--pg-accent);
+}
+
 .paragon-prosemirror.paragon-bio-readonly {
+  display: block;
+  min-height: 170px;
   padding: 0.65rem 0.8rem;
 }
 
-.paragon-prosemirror .editor-content {
+.paragon-prosemirror:not(.active) .editor-content {
+  position: relative;
+  inset: auto;
   min-height: 168px;
   padding: 0.65rem 2.75rem 0.65rem 0.8rem;
   color: var(--pg-text-prose);
 }
 
 .paragon-prosemirror.active .editor-content {
-  padding: 0;
+  padding: 0.65rem 0.8rem;
+  color: var(--pg-text-prose);
+}
+
+.paragon-prosemirror .editor-content:focus,
+.paragon-prosemirror .editor-content:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .paragon-prosemirror .editor-content p {
@@ -2481,30 +2510,8 @@
 }
 
 .paragon-prosemirror menu {
-  margin: 0;
-  padding: 0.4rem 0.55rem;
-  gap: 0.25rem;
-  flex-wrap: wrap;
-  align-items: center;
-  background: rgba(14, 9, 8, 0.9);
   border-bottom: 1px solid var(--pg-border-faint);
   border-radius: 5px 5px 0 0;
-}
-
-.paragon-prosemirror menu button {
-  min-height: 1.7rem;
-  padding: 0.22rem 0.42rem;
-  border-radius: 4px;
-}
-
-.paragon-prosemirror .editor-container {
-  min-height: 150px;
-}
-
-.paragon-prosemirror .ProseMirror {
-  min-height: 145px;
-  padding: 0.65rem 0.8rem;
-  color: var(--pg-text-prose);
 }
 
 .paragon-prosemirror:not(.active) button.toggle {
