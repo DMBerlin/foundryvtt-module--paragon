@@ -1629,6 +1629,65 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     await this.document.updateEmbeddedDocuments("Item", [update]);
   }
 
+  async #sendItemToChat(item) {
+    if (!item || !this.document.isOwner || typeof item.getChatData !== "function") return;
+    const actor = this.document;
+    const token = actor.token ?? actor.getActiveTokens?.()[0]?.document ?? null;
+    const chatSystem = await item.getChatData({ secrets: false });
+    const filteredDesc = typeof chatSystem?.description?.value === "string"
+      ? chatSystem.description.value
+      : "";
+    const normalizedDesc = typeof filteredDesc.stripDiacritics === "function"
+      ? filteredDesc.stripDiacritics()
+      : filteredDesc.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+    const statusList = Array.isArray(CONFIG.statusEffects)
+      ? CONFIG.statusEffects
+      : Object.values(CONFIG.statusEffects ?? {});
+    const statuses = [];
+    for (const status of statusList) {
+      if (!status?.id || ["invisivel", "morto", "sustentando"].includes(status.id)) continue;
+      const pattern = new RegExp([status.id, status.id.replace(/o$/, "a")].join("|"), "ig");
+      if (pattern.test(normalizedDesc)) statuses.push(status.id);
+    }
+
+    const templateData = {
+      actor,
+      tokenId: token?.uuid || null,
+      itemId: item.id,
+      item,
+      custo: null,
+      system: chatSystem,
+      labels: item.labels ?? {},
+      truque: false,
+      onUseEffects: [],
+      effects: [],
+      placeTemplate: false,
+      rolls: [],
+      statuses,
+    };
+
+    const html = await foundry.applications.handlebars.renderTemplate(
+      "systems/tormenta20/templates/chat/chat-card.hbs",
+      templateData,
+    );
+
+    const chatData = {
+      user: game.user.id,
+      content: html,
+      flavor: item.system?.chatFlavor || "",
+      speaker: ChatMessage.getSpeaker({ actor }),
+      flags: {
+        "core.canPopout": true,
+        "tormenta20.onUseEffects": [],
+        "tormenta20.effects": [],
+        "tormenta20.template": false,
+      },
+    };
+    ChatMessage.applyMode(chatData, game.settings.get("core", "rollMode"));
+    return ChatMessage.create(chatData);
+  }
+
   #getItemContextMenuOptions() {
     return [
       {
@@ -1673,12 +1732,15 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         icon: '<i class="fa-solid fa-comment-dots"></i>',
         visible: (target) => {
           const item = this.#getItemFromTarget(target);
-          return Boolean(item && typeof item.displayCard === "function");
+          return Boolean(this.document.isOwner && item && typeof item.getChatData === "function");
         },
         onClick: async (event, target) => {
           const item = this.#getItemFromTarget(target);
-          if (item && typeof item.displayCard === "function") {
-            await item.displayCard({ options: { itemId: item.id } });
+          if (!item) return;
+          try {
+            await this.#sendItemToChat(item);
+          } catch (err) {
+            ui.notifications?.error(err?.message || String(err));
           }
         },
       },
