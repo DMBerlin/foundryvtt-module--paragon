@@ -631,7 +631,7 @@
 .paragon-paperdoll {
   flex: 1 1 auto;
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) 64px;
+  grid-template-columns: 74px minmax(0, 1fr) 74px;
   gap: 0.65rem;
   align-items: center;
   min-height: 290px;
@@ -649,6 +649,7 @@
   flex-direction: column;
   align-items: center;
   gap: 0.2rem;
+  min-width: 0;
 }
 
 .paragon-doll-slot.is-mirrored .paragon-slot-btn {
@@ -661,6 +662,9 @@
   position: relative;
   width: 56px;
   height: 56px;
+  min-width: 56px;
+  min-height: 56px;
+  margin: 0;
   border-radius: 6px;
   border: 1px solid var(--pg-border);
   background: rgba(14, 9, 8, 0.76);
@@ -668,6 +672,7 @@
   align-items: center;
   justify-content: center;
   padding: 3px;
+  line-height: 1;
 }
 
 .paragon-doll-slot.is-filled .paragon-slot-btn {
@@ -695,10 +700,14 @@
 }
 
 .paragon-slot-caption {
-  font-size: 0.64rem;
+  font-size: 0.62rem;
   color: var(--pg-text-muted);
   text-align: center;
-  line-height: 1.1;
+  line-height: 1.15;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Arched Full-Body Stage */
@@ -735,6 +744,17 @@
   object-fit: contain;
   border: none;
   filter: drop-shadow(0 12px 20px rgba(0, 0, 0, 0.65));
+}
+
+.paragon-fullbody.is-fallback {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: cover;
+  object-position: top center;
+  opacity: 0.88;
+  filter: none;
 }
 
 .paragon-art-actions {
@@ -887,16 +907,24 @@
 .paragon-inv-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 0.32rem;
+  gap: 0.35rem;
+  align-content: start;
 }
 
 .paragon-inv-cell {
   position: relative;
+  display: block;
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
   aspect-ratio: 1 / 1;
   border-radius: 5px;
   border: 1px solid var(--pg-border-faint);
   background: rgba(20, 14, 12, 0.56);
-  padding: 2px;
+  padding: 3px;
+  line-height: 1;
   overflow: hidden;
 }
 

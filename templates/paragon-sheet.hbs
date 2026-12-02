@@ -240,7 +240,7 @@
             {{!-- Center Full-Body Arch --}}
             <div class="paragon-arch-stage">
               <div class="paragon-arch-glow"></div>
-              <img class="paragon-fullbody" src="{{fullBodyArt}}" alt="{{actor.name}}" />
+              <img class="paragon-fullbody {{#unless hasCustomArt}}is-fallback{{/unless}}" src="{{fullBodyArt}}" alt="{{actor.name}}" />
               {{#if editable}}
                 <div class="paragon-art-actions">
                   <button type="button" class="paragon-icon-btn" data-action="pickFullBodyArt" title="{{localize 'PARAGON.Actions.PickFullBodyArt'}}">
