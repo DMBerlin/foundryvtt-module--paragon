@@ -52,7 +52,7 @@
       "Origin": "Origem",
       "Deity": "Divindade",
       "NoClass": "Sem classe",
-      "ClassHint": "Clique: editar classe · Botão direito: remover",
+      "ClassHint": "Clique: editar classe · Botão direito: opções",
       "PV": "PV",
       "PM": "PM",
       "Temp": "Temp",
@@ -102,7 +102,7 @@
       "NewItem": "Novo Item",
       "AddItem": "Criar item",
       "Empty": "Nenhum item nesta categoria. Arraste itens dos compêndios para cá.",
-      "Hint": "Clique: equipar/usar · Botão direito: editar",
+      "Hint": "Clique: equipar/usar · Botão direito: opções",
       "TooltipQty": "Qtd",
       "TooltipSpaces": "Espaços",
       "Filters": {
@@ -188,6 +188,16 @@
       "KeepEditing": "Continuar editando",
       "DiscardAndReload": "Descartar rascunho e recarregar"
     },
+    "ContextMenu": {
+      "Equip": "Equipar",
+      "Unequip": "Desequipar",
+      "Use": "Usar / Rolar",
+      "Edit": "Editar",
+      "Duplicate": "Duplicar",
+      "CopySuffix": "Cópia",
+      "Delete": "Excluir…",
+      "DeleteStack": "Excluir pilha…"
+    },
     "Tooltip": {
       "Types": {
         "arma": "Arma",
@@ -196,6 +206,13 @@
         "tesouro": "Tesouro",
         "poder": "Poder",
         "magia": "Magia"
+      },
+      "Upgrades": {
+        "material": "Material",
+        "improvement": "Melhoria",
+        "enchantment": "Encanto",
+        "innovation": "Inovação",
+        "curse": "Maldição"
       },
       "Range": "Alcance",
       "ArmorPenalty": "Penalidade",
@@ -207,12 +224,12 @@
       "Price": "Preço",
       "NoDescription": "Sem descrição registrada.",
       "PinHint": "Clique do meio ou pressione T para fixar e rolar",
-      "HintEquippable": "Clique: equipar/desequipar · Botão direito: editar · Arraste para um slot ou hotbar",
-      "HintRollWeapon": "Clique: rolar ataque · Botão direito: editar",
-      "HintUsePower": "Clique: usar poder · Botão direito: editar · Arraste para a hotbar",
-      "HintCastSpell": "Clique: lançar magia · Botão direito: editar · Arraste para a hotbar",
-      "HintConsumable": "Clique: usar · Botão direito: editar · Arraste para a hotbar",
-      "HintDefault": "Clique ou botão direito: abrir ficha do item"
+      "HintEquippable": "Clique: equipar/desequipar · Botão direito: opções · Arraste para slot ou hotbar",
+      "HintRollWeapon": "Clique: rolar ataque · Botão direito: opções",
+      "HintUsePower": "Clique: usar poder · Botão direito: opções · Arraste para a hotbar",
+      "HintCastSpell": "Clique: lançar magia · Botão direito: opções · Arraste para a hotbar",
+      "HintConsumable": "Clique: usar · Botão direito: opções · Arraste para a hotbar",
+      "HintDefault": "Clique: abrir ficha · Botão direito: opções"
     }
   }
 }

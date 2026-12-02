@@ -138,6 +138,189 @@ function getWeaponPropertyTags(item) {
   return tags;
 }
 
+const UPGRADE_CATEGORY_META = Object.freeze([
+  { key: "curse", icon: "fa-solid fa-skull", prefixKey: "PARAGON.Tooltip.Upgrades.curse" },
+  { key: "material", icon: "fa-solid fa-gem", prefixKey: "PARAGON.Tooltip.Upgrades.material" },
+  { key: "improvement", icon: "fa-solid fa-hammer", prefixKey: null },
+  { key: "enchantment", icon: "fa-solid fa-wand-sparkles", prefixKey: null },
+  { key: "innovation", icon: "fa-solid fa-gear", prefixKey: null },
+]);
+
+function toIterableValues(raw) {
+  if (!raw) return [];
+  if (raw instanceof Set) return [...raw];
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === "string") return raw.trim() ? [raw.trim()] : [];
+  return [];
+}
+
+function normalizeUpgradeLabel(label) {
+  return String(label ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+function resolveLegacyLabel(key, maps) {
+  if (!key || typeof key !== "string") return "";
+  for (const map of maps) {
+    if (!map || !Object.hasOwn(map, key)) continue;
+    const entry = map[key];
+    if (typeof entry === "string") return game.i18n.localize(entry);
+    if (entry?.label) return game.i18n.localize(entry.label);
+    if (entry?.name) return game.i18n.localize(entry.name);
+  }
+  return "";
+}
+
+function getItemUpgrades(item) {
+  if (!["arma", "equipamento", "consumivel", "tesouro"].includes(item.type)) {
+    return { chips: [], tier: "plain" };
+  }
+
+  const t20 = CONFIG.T20 ?? {};
+  const upg = item.system?.upgrades;
+  const legacyEncantos = item.system?.encantos;
+  if (!upg && !legacyEncantos) return { chips: [], tier: "plain" };
+
+  // Build local synchronous lookup maps (never call async fromUuid on hover)
+  const configByUuid = new Map();
+  for (const ef of Array.isArray(CONFIG.upgradeEffects) ? CONFIG.upgradeEffects : []) {
+    if (ef?.uuid && ef?.name) configByUuid.set(ef.uuid, ef);
+  }
+
+  const itemEffectBySource = new Map();
+  for (const ef of item.effects ?? []) {
+    const isUpgradeEffect = ef.type === "upgrade" || Boolean(ef.system?.upgrade?.type);
+    const src = ef._stats?.compendiumSource;
+    if (isUpgradeEffect && src && ef.name) {
+      itemEffectBySource.set(src, ef);
+    }
+  }
+
+  const seenByCategory = new Map();
+  const chipsByCategory = new Map(UPGRADE_CATEGORY_META.map((m) => [m.key, []]));
+
+  const addChip = (category, rawLabel) => {
+    const label = String(rawLabel ?? "").trim();
+    if (!label) return;
+    if (!seenByCategory.has(category)) seenByCategory.set(category, new Set());
+    const norm = normalizeUpgradeLabel(label);
+    if (!norm || seenByCategory.get(category).has(norm)) return;
+    seenByCategory.get(category).add(norm);
+    chipsByCategory.get(category)?.push({ category, label });
+  };
+
+  const enchantMaps = item.type === "arma" || (item.type === "consumivel" && item.system?.tipo === "ammo")
+    ? [t20.weaponEnchantments, t20.armorEnchantments, t20.shieldEnchantments]
+    : item.system?.tipo === "escudo"
+      ? [t20.shieldEnchantments, t20.armorEnchantments, t20.weaponEnchantments]
+      : [t20.armorEnchantments, t20.shieldEnchantments, t20.weaponEnchantments];
+
+  // 1. Modern T20 1.6.7 upgrades: sets of UUIDs in system.upgrades.{material, improvement, enchantment, innovation, curse}
+  if (upg) {
+    for (const { key: cat } of UPGRADE_CATEGORY_META) {
+      for (const id of toIterableValues(upg[cat])) {
+        if (typeof id !== "string" || !id.trim()) continue;
+        const fromCfg = configByUuid.get(id);
+        const fromItem = itemEffectBySource.get(id);
+        if (fromCfg?.name) {
+          addChip(cat, game.i18n.localize(fromCfg.name));
+        } else if (fromItem?.name) {
+          addChip(cat, fromItem.name);
+        } else if (!id.includes(".")) {
+          // Non-UUID string fallback (e.g. direct legacy key stored in a modern field)
+          const fallback = resolveLegacyLabel(id, [
+            t20.specialMaterials,
+            t20.weaponUpgrades,
+            t20.armorUpgrades,
+            t20.shieldUpgrades,
+            t20.esotericUpgrades,
+            t20.toolUpgrades,
+            ...enchantMaps,
+          ]);
+          if (fallback) addChip(cat, fallback);
+        }
+      }
+    }
+
+    // 2. Legacy T20 fields: materialEspecial / materialEspecial1, melhoria1..4, encanto1..3
+    for (const matKey of [upg.materialEspecial, upg.materialEspecial1]) {
+      if (typeof matKey === "string" && matKey.trim()) {
+        const label = resolveLegacyLabel(matKey.trim(), [t20.specialMaterials]);
+        if (label) addChip("material", label);
+      }
+    }
+
+    const upgradeMaps = item.type === "arma" || (item.type === "consumivel" && item.system?.tipo === "ammo")
+      ? [t20.weaponUpgrades, t20.armorUpgrades, t20.shieldUpgrades, t20.esotericUpgrades, t20.toolUpgrades]
+      : item.system?.tipo === "escudo"
+        ? [t20.shieldUpgrades, t20.armorUpgrades, t20.weaponUpgrades, t20.esotericUpgrades, t20.toolUpgrades]
+        : item.system?.tipo === "esoterico"
+          ? [t20.esotericUpgrades, t20.toolUpgrades, t20.weaponUpgrades, t20.armorUpgrades, t20.shieldUpgrades]
+          : ["traje", "ferramenta"].includes(item.system?.tipo)
+            ? [t20.toolUpgrades, t20.esotericUpgrades, t20.armorUpgrades, t20.weaponUpgrades, t20.shieldUpgrades]
+            : [t20.armorUpgrades, t20.shieldUpgrades, t20.weaponUpgrades, t20.esotericUpgrades, t20.toolUpgrades];
+
+    for (const slotKey of ["melhoria1", "melhoria2", "melhoria3", "melhoria4"]) {
+      const val = upg[slotKey];
+      if (typeof val === "string" && val.trim()) {
+        const label = resolveLegacyLabel(val.trim(), upgradeMaps);
+        if (label) addChip("improvement", label);
+      }
+    }
+
+    for (const slotKey of ["encanto1", "encanto2", "encanto3"]) {
+      const val = upg[slotKey];
+      if (typeof val === "string" && val.trim()) {
+        const label = resolveLegacyLabel(val.trim(), enchantMaps);
+        if (label) addChip("enchantment", label);
+      }
+    }
+  }
+
+  // 3. Legacy boolean enchantment flags (system.encantos)
+  if (legacyEncantos && typeof legacyEncantos === "object") {
+    for (const [k, active] of Object.entries(legacyEncantos)) {
+      if (!active) continue;
+      const label = resolveLegacyLabel(k, enchantMaps);
+      if (label) addChip("enchantment", label);
+    }
+  }
+
+  // Flatten in deterministic category order
+  const ordered = [];
+  for (const meta of UPGRADE_CATEGORY_META) {
+    const prefix = meta.prefixKey ? `${game.i18n.localize(meta.prefixKey)} · ` : "";
+    for (const entry of chipsByCategory.get(meta.key) ?? []) {
+      ordered.push({
+        category: meta.key,
+        icon: meta.icon,
+        text: `${prefix}${entry.label}`,
+      });
+    }
+  }
+
+  const hasCurse = (chipsByCategory.get("curse")?.length ?? 0) > 0;
+  const hasEnchant = (chipsByCategory.get("enchantment")?.length ?? 0) > 0;
+  const hasSuperior = (chipsByCategory.get("material")?.length ?? 0) > 0
+    || (chipsByCategory.get("improvement")?.length ?? 0) > 0
+    || (chipsByCategory.get("innovation")?.length ?? 0) > 0;
+
+  const tier = hasCurse ? "cursed" : hasEnchant ? "magic" : hasSuperior ? "superior" : "plain";
+  return { chips: ordered, tier };
+}
+
+function buildUpgradesHTML(chips) {
+  if (!chips.length) return "";
+  const chipItems = chips.map(
+    (chip) =>
+      `<span class="pg-tt-upgrade is-${esc(chip.category)}"><i class="${esc(chip.icon)}" aria-hidden="true"></i><span>${esc(chip.text)}</span></span>`,
+  );
+  return `<div class="pg-tt-upgrades">${chipItems.join("")}</div>`;
+}
+
 function resolveActionHintKey(item, action) {
   if (action === "rollItem") {
     if (item.type === "magia") return "PARAGON.Tooltip.HintCastSpell";
@@ -159,6 +342,9 @@ export async function buildItemTooltipHTML(
   const subtitle = getItemSubtitle(item);
   const metrics = getItemMetrics(item, { stackSpaces, weaponStats });
   const propTags = getWeaponPropertyTags(item);
+  const { chips: upgradeChips, tier: upgradeTier } = getItemUpgrades(item);
+  const upgradesHtml = buildUpgradesHTML(upgradeChips);
+  const tierClass = upgradeTier !== "plain" ? ` is-tier-${upgradeTier}` : "";
 
   const rawDescription = item.system?.description?.value || "";
   let enrichedDescription = "";
@@ -203,7 +389,7 @@ export async function buildItemTooltipHTML(
   const pinHint = game.i18n.localize("PARAGON.Tooltip.PinHint");
 
   return `
-    <div class="pg-tt-card" data-paragon-sheet="${esc(sheetId)}">
+    <div class="pg-tt-card${tierClass}" data-paragon-sheet="${esc(sheetId)}">
       <header class="pg-tt-head">
         <img class="pg-tt-icon" src="${esc(item.img || "icons/svg/item-bag.svg")}" alt="" />
         <div class="pg-tt-titles">
@@ -215,6 +401,7 @@ export async function buildItemTooltipHTML(
         </div>
       </header>
       ${metricsHtml}
+      ${upgradesHtml}
       ${tagsHtml}
       <div class="pg-tt-desc-wrap">
         ${descHtml}

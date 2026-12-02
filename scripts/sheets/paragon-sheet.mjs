@@ -381,6 +381,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #flushingEditors = false;
   #deferredRender = false;
   #skippedReplace = false;
+  #itemContextMenu = null;
 
   static DEFAULT_OPTIONS = {
     id: "paragon-sheet-{id}",
@@ -581,10 +582,14 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         cssClass: "paragon-item-tooltip",
         direction,
       });
-      // Apply overlay fade & pin hint only when description genuinely overflows (zero layout shift)
+      // Apply overlay fade & pin hint only when description or upgrades strip genuinely overflows (zero layout shift)
       const tipEl = game.tooltip.tooltip;
       const descEl = tipEl?.querySelector(".pg-tt-desc");
+      const upgradesEl = tipEl?.querySelector(".pg-tt-upgrades");
       const cardEl = tipEl?.querySelector(".pg-tt-card");
+      if (upgradesEl && upgradesEl.scrollHeight > upgradesEl.clientHeight + 2) {
+        upgradesEl.classList.add("is-overflowing");
+      }
       if (descEl && cardEl && descEl.scrollHeight > descEl.clientHeight + 2) {
         descEl.classList.add("is-overflowing");
         cardEl.classList.add("is-overflowing");
@@ -608,6 +613,12 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     return super._canRender(options);
   }
 
+  async #closeContextMenu() {
+    if (this.#itemContextMenu && ui.context === this.#itemContextMenu) {
+      await this.#itemContextMenu.close({ animate: false });
+    }
+  }
+
   _replaceHTML(result, content, options) {
     if (this.#hasOpenEditor()) {
       this.#deferredRender = true;
@@ -616,6 +627,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     }
     this.#skippedReplace = false;
     this.#cancelItemTooltip();
+    void this.#closeContextMenu();
     return super._replaceHTML(result, content, options);
   }
 
@@ -626,6 +638,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
   async _onClose(options) {
     this.#cancelItemTooltip();
+    await this.#closeContextMenu();
+    this.#itemContextMenu = null;
     for (const lockedEl of this.#lockedTooltips) {
       if (lockedEl.isConnected) {
         if (typeof game.tooltip?.dismissLockedTooltip === "function") {
@@ -1599,6 +1613,140 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     }
   }
 
+  #getItemFromTarget(target) {
+    const el = target?.closest?.("[data-item-id]") ?? target;
+    const itemId = el?.dataset?.itemId;
+    return itemId ? this.document.items.get(itemId) ?? null : null;
+  }
+
+  async #unequipItem(item) {
+    if (!this.isEditable || !item || !["arma", "equipamento"].includes(item.type)) return;
+    const update = {
+      _id: item.id,
+      "system.equipado": item.type === "arma" ? 0 : false,
+    };
+    if (usesEquipmentSlots()) update["system.equipado2.slot"] = 0;
+    await this.document.updateEmbeddedDocuments("Item", [update]);
+  }
+
+  #getItemContextMenuOptions() {
+    return [
+      {
+        label: "PARAGON.ContextMenu.Equip",
+        icon: '<i class="fa-solid fa-hand-fist"></i>',
+        visible: (target) => {
+          const item = this.#getItemFromTarget(target);
+          return Boolean(this.isEditable && item && ["arma", "equipamento"].includes(item.type) && !isItemEquipped(item));
+        },
+        onClick: (event, target) => ParagonCharacterSheet.#onToggleEquip.call(this, event, target),
+      },
+      {
+        label: "PARAGON.ContextMenu.Unequip",
+        icon: '<i class="fa-solid fa-hand"></i>',
+        visible: (target) => {
+          const item = this.#getItemFromTarget(target);
+          return Boolean(this.isEditable && item && ["arma", "equipamento"].includes(item.type) && isItemEquipped(item));
+        },
+        onClick: async (event, target) => {
+          await this.#unequipItem(this.#getItemFromTarget(target));
+        },
+      },
+      {
+        label: "PARAGON.ContextMenu.Use",
+        icon: '<i class="fa-solid fa-dice-d20"></i>',
+        visible: (target) => {
+          const item = this.#getItemFromTarget(target);
+          return Boolean(
+            this.document.isOwner
+            && item
+            && ["arma", "consumivel", "poder", "magia"].includes(item.type)
+            && typeof item.roll === "function",
+          );
+        },
+        onClick: async (event, target) => {
+          const item = this.#getItemFromTarget(target);
+          if (item && typeof item.roll === "function") await item.roll({ event });
+        },
+      },
+      {
+        label: "PARAGON.ContextMenu.Edit",
+        icon: '<i class="fa-solid fa-pen"></i>',
+        visible: (target) => Boolean(this.#getItemFromTarget(target)),
+        onClick: (event, target) => {
+          this.#getItemFromTarget(target)?.sheet?.render(true);
+        },
+      },
+      {
+        label: "PARAGON.ContextMenu.Duplicate",
+        icon: '<i class="fa-solid fa-copy"></i>',
+        visible: (target) => {
+          const item = this.#getItemFromTarget(target);
+          return Boolean(this.isEditable && item && !["race", "classe"].includes(item.type));
+        },
+        onClick: async (event, target) => {
+          const item = this.#getItemFromTarget(target);
+          if (!item) return;
+          const copyData = item.toObject();
+          delete copyData._id;
+          copyData.name = `${item.name} (${game.i18n.localize("PARAGON.ContextMenu.CopySuffix")})`;
+          if (["arma", "equipamento"].includes(copyData.type)) {
+            foundry.utils.setProperty(copyData, "system.equipado", copyData.type === "arma" ? 0 : false);
+            foundry.utils.setProperty(copyData, "system.equipado2.slot", 0);
+          }
+          await this.document.createEmbeddedDocuments("Item", [copyData]);
+        },
+      },
+      {
+        label: "PARAGON.ContextMenu.DeleteStack",
+        icon: '<i class="fa-solid fa-trash"></i>',
+        classes: "paragon-ctx-danger",
+        visible: (target) => {
+          const item = this.#getItemFromTarget(target);
+          return Boolean(this.isEditable && item && (Number(item.system?.qtd) || 1) > 1);
+        },
+        onClick: async (event, target) => {
+          const item = this.#getItemFromTarget(target);
+          if (!item) return;
+          if (typeof item.deleteDialog === "function") await item.deleteDialog();
+          else await item.delete();
+        },
+      },
+      {
+        label: "PARAGON.ContextMenu.Delete",
+        icon: '<i class="fa-solid fa-trash"></i>',
+        classes: "paragon-ctx-danger",
+        visible: (target) => {
+          const item = this.#getItemFromTarget(target);
+          return Boolean(this.isEditable && item && (Number(item.system?.qtd) || 1) <= 1);
+        },
+        onClick: async (event, target) => {
+          const item = this.#getItemFromTarget(target);
+          if (!item) return;
+          if (typeof item.deleteDialog === "function") await item.deleteDialog();
+          else await item.delete();
+        },
+      },
+    ];
+  }
+
+  async _onFirstRender(context, options) {
+    await super._onFirstRender(context, options);
+    const ContextMenuCls = foundry.applications?.ux?.ContextMenu?.implementation
+      ?? foundry.applications?.ux?.ContextMenu;
+    if (ContextMenuCls && this.element) {
+      this.#itemContextMenu = new ContextMenuCls(
+        this.element,
+        "[data-item-id]",
+        this.#getItemContextMenuOptions(),
+        {
+          jQuery: false,
+          fixed: true,
+          onOpen: () => this.#cancelItemTooltip(),
+        },
+      );
+    }
+  }
+
   async _onRender(context, options) {
     await super._onRender(context, options);
     if (this.#skippedReplace) {
@@ -1628,23 +1776,6 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       };
       window.addEventListener("keydown", this.#keydownListener);
     }
-
-    // Right-click on class rows removes the class (with confirmation); other items open their sheet
-    this.element.querySelectorAll("[data-item-id]").forEach((el) => {
-      el.addEventListener("contextmenu", async (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        const item = this.document.items.get(el.dataset.itemId);
-        if (!item) return;
-        if (el.classList.contains("paragon-class-row")) {
-          if (!this.isEditable) return;
-          if (typeof item.deleteDialog === "function") await item.deleteDialog();
-          else await item.delete();
-          return;
-        }
-        item.sheet?.render(true);
-      });
-    });
 
     // Live search filters for Skills, Powers, and Spells (updates DOM in-place without losing focus)
     this.element.querySelectorAll("input[data-paragon-search]").forEach((input) => {
