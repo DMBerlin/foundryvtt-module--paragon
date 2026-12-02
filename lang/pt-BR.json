@@ -174,8 +174,18 @@
       "Prepared": "Preparada",
       "Empty": "Nenhuma magia neste grimório. Arraste magias dos compêndios para esta ficha."
     },
-    "Milestones": {
-      "ComingM4": "Biografia & Diário com ProseMirror planejada para o Marco 4."
+    "Biography": {
+      "Title": "Biografia",
+      "JournalEntry": "Entrada de Diário",
+      "Notebooks": "Cadernos",
+      "NotebookTitle": "Título do caderno",
+      "QuickNotes": "Anotações Rápidas",
+      "QuickNotesPlaceholder": "Lembretes rápidos de sessão, pistas, recursos avulsos...",
+      "EmptyEditor": "Clique no ícone de edição para escrever...",
+      "SaveConflictTitle": "Conflito de edição",
+      "SaveConflict": "Este texto foi alterado por outro usuário enquanto você editava. Copie suas alterações ou descarte o rascunho para carregar a versão mais recente.",
+      "KeepEditing": "Continuar editando",
+      "DiscardAndReload": "Descartar rascunho e recarregar"
     },
     "Tooltip": {
       "Types": {

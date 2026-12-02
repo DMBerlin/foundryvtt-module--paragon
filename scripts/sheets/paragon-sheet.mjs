@@ -206,6 +206,29 @@ function buildTraitsContext(system) {
 
 const SPELL_CIRCLE_COSTS = Object.freeze({ 1: 1, 2: 3, 3: 6, 4: 10, 5: 15 });
 
+const BIO_NOTE_KEYS = Object.freeze([
+  { key: "diario1", placeholderKey: "T20.Journal1" },
+  { key: "diario2", placeholderKey: "T20.Journal2" },
+  { key: "diario3", placeholderKey: "T20.Journal3" },
+  { key: "diario4", placeholderKey: "T20.Journal4" },
+]);
+
+async function enrichBioHTML(raw, actor) {
+  const text = typeof raw === "string" ? raw : "";
+  if (!text.trim()) return "";
+  const TextEditorImpl = foundry.applications?.ux?.TextEditor?.implementation ?? globalThis.TextEditor;
+  if (!TextEditorImpl?.enrichHTML) return "";
+  try {
+    return await TextEditorImpl.enrichHTML(text, {
+      relativeTo: actor,
+      secrets: Boolean(actor?.isOwner),
+    });
+  } catch {
+    // Never fall back to raw HTML, which could expose unrevealed secret blocks
+    return "";
+  }
+}
+
 function formatActivationSummary(item) {
   const t20 = CONFIG.T20 ?? {};
   const sys = item.system ?? {};
@@ -341,6 +364,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #skillsEditMode = false;
   #powersCategory = "all";
   #spellsCircle = "all";
+  #activeBioNote = "diario1";
   #searchTerms = { skills: "", powers: "", spells: "" };
   #windowedPosition = null;
   #resizeListener = null;
@@ -350,6 +374,12 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #tooltipTarget = null;
   #lockedTooltips = new Set();
   #pendingStatuses = new Set();
+  #editorSaves = new Map();
+  #editorBaselines = new WeakMap();
+  #closingEditors = new WeakSet();
+  #flushingEditors = false;
+  #deferredRender = false;
+  #skippedReplace = false;
 
   static DEFAULT_OPTIONS = {
     id: "paragon-sheet-{id}",
@@ -417,6 +447,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       createSpell: ParagonCharacterSheet.#onCreateSpell,
       toggleSpellPrepared: ParagonCharacterSheet.#onToggleSpellPrepared,
       syncSpellDC: ParagonCharacterSheet.#onSyncSpellDC,
+      selectBioNote: ParagonCharacterSheet.#onSelectBioNote,
     },
   };
 
@@ -430,6 +461,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         ".paragon-bag-viewport",
         ".paragon-combat-layout",
         ".paragon-m3-layout",
+        ".paragon-bio-layout",
       ],
     },
   };
@@ -558,9 +590,36 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     }, 140);
   }
 
+  #hasOpenEditor() {
+    if (!this.element) return false;
+    for (const pm of this.element.querySelectorAll("prose-mirror[name]")) {
+      if (pm.open || pm.hasAttribute("open") || pm.classList.contains("active")) return true;
+    }
+    return false;
+  }
+
+  _canRender(options) {
+    if (this.#hasOpenEditor()) {
+      this.#deferredRender = true;
+      return false;
+    }
+    return super._canRender(options);
+  }
+
   _replaceHTML(result, content, options) {
+    if (this.#hasOpenEditor()) {
+      this.#deferredRender = true;
+      this.#skippedReplace = true;
+      return;
+    }
+    this.#skippedReplace = false;
     this.#cancelItemTooltip();
     return super._replaceHTML(result, content, options);
+  }
+
+  async close(options = {}) {
+    if (options?.force) return super.close(options);
+    return this.#runWithEditorFlush(async () => super.close(options), this);
   }
 
   async _onClose(options) {
@@ -588,8 +647,13 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
   /** Save only the changed field, rejecting invalid numeric edits instead of coercing to 0. */
   async _onChangeForm(formConfig, event) {
+    const SecretBlock = foundry.applications?.elements?.HTMLSecretBlockElement;
+    if (SecretBlock && event?.target instanceof SecretBlock) {
+      return this._onRevealSecret(event);
+    }
     const target = event?.target;
     if (!target || !target.name || target.disabled) return;
+    if (target.tagName === "PROSE-MIRROR") return;
     if (!this.isEditable) return;
 
     if (target.validity?.badInput) {
@@ -1150,6 +1214,63 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const totalSpellDC = baseDC > 0 ? baseDC + castAttrMod : 10 + castAttrMod;
     const traits = buildTraitsContext(system);
 
+    // M4: Biography & Journal (enrich HTML only when Biography tab is active)
+    const disableJournal = Boolean(getT20Setting("disableJournal", false));
+    let biography = null;
+    if (this.#activeTab === "biography") {
+      const detalhes = system.detalhes ?? {};
+      const bioRaw = detalhes.biography?.value ?? "";
+      const diarioRaw = detalhes.diario?.value ?? "";
+      if (!BIO_NOTE_KEYS.some((n) => n.key === this.#activeBioNote)) {
+        this.#activeBioNote = BIO_NOTE_KEYS[0].key;
+      }
+      const activeMeta = BIO_NOTE_KEYS.find((n) => n.key === this.#activeBioNote) ?? BIO_NOTE_KEYS[0];
+      const activeEntry = detalhes[activeMeta.key] ?? {};
+      const activeRaw = activeEntry.value ?? "";
+
+      const [bioEnriched, diarioEnriched, ...noteEnrichedList] = await Promise.all([
+        enrichBioHTML(bioRaw, actor),
+        disableJournal ? Promise.resolve("") : enrichBioHTML(diarioRaw, actor),
+        ...BIO_NOTE_KEYS.map(({ key }) =>
+          disableJournal ? Promise.resolve("") : enrichBioHTML(detalhes[key]?.value ?? "", actor),
+        ),
+      ]);
+
+      const activeNoteIdx = BIO_NOTE_KEYS.findIndex((n) => n.key === activeMeta.key);
+      const activeNoteEnriched = noteEnrichedList[activeNoteIdx] ?? "";
+
+      const notes = BIO_NOTE_KEYS.map(({ key, placeholderKey }, idx) => {
+        const entry = detalhes[key] ?? {};
+        const placeholder = game.i18n.localize(placeholderKey);
+        const name = typeof entry.name === "string" ? entry.name.trim() : "";
+        const visiblePlain = (noteEnrichedList[idx] || "").replace(/<[^>]*>/g, "").trim();
+        return {
+          key,
+          name: entry.name ?? "",
+          placeholder,
+          label: name || placeholder,
+          hasContent: visiblePlain.length > 0,
+          active: key === activeMeta.key,
+        };
+      });
+
+      const exposeRaw = Boolean(this.isEditable && actor.isOwner);
+      biography = {
+        disableJournal,
+        bio: { raw: exposeRaw ? bioRaw : "", enriched: bioEnriched },
+        diario: { raw: exposeRaw ? diarioRaw : "", enriched: diarioEnriched },
+        notes,
+        activeNote: {
+          key: activeMeta.key,
+          name: activeEntry.name ?? "",
+          placeholder: game.i18n.localize(activeMeta.placeholderKey),
+          raw: exposeRaw ? activeRaw : "",
+          enriched: activeNoteEnriched,
+        },
+        info: detalhes.info ?? "",
+      };
+    }
+
     const tokenDoc = actor.token || actor.prototypeToken;
     const rawTokenSrc = tokenDoc?.texture?.src || "";
     const isWildcardOrVideo = !rawTokenSrc
@@ -1225,6 +1346,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       spellCircleFilters,
       spellGroups,
       spellsSearch: this.#searchTerms.spells,
+      biography,
       castAbilityKey: castAttrKey || "",
       baseSpellDC: baseDC,
       totalSpellDC,
@@ -1474,6 +1596,10 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
   async _onRender(context, options) {
     await super._onRender(context, options);
+    if (this.#skippedReplace) {
+      this.#skippedReplace = false;
+      return;
+    }
     const displayMode = game.settings.get(MODULE_ID, SETTINGS.DISPLAY_MODE) || DISPLAY_MODES.WINDOWED;
     this.element.dataset.theme = "clay-ember";
     this.applyDisplayMode(displayMode);
@@ -1523,6 +1649,39 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         if (!scope) return;
         this.#searchTerms[scope] = input.value;
         this.#applySearchFilter(scope);
+      });
+    });
+
+    // ProseMirror editors cancel synchronous close until persistence succeeds, keeping drafts open on failure
+    this.element.querySelectorAll("prose-mirror[name]").forEach((pm) => {
+      const initialRaw = pm.value ?? "";
+      this.#editorBaselines.set(pm, { raw: initialRaw, serialized: initialRaw });
+      pm.addEventListener("open", () => {
+        const prev = this.#editorBaselines.get(pm);
+        this.#editorBaselines.set(pm, {
+          raw: prev?.raw ?? (foundry.utils.getProperty(this.document, pm.name) ?? ""),
+          serialized: pm.value ?? "",
+        });
+      });
+      pm.addEventListener("click", (ev) => {
+        if (!this.#flushingEditors) return;
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+      }, true);
+      pm.addEventListener("save", (ev) => {
+        if (this.#closingEditors.has(pm)) return;
+        ev.preventDefault();
+        void this.#persistAndCloseEditor(pm);
+      });
+      pm.addEventListener("close", async () => {
+        if (this.#flushingEditors) return;
+        if (this.#editorSaves.size) {
+          await Promise.allSettled([...this.#editorSaves.values()]);
+        }
+        if (this.#deferredRender && !this.#hasOpenEditor()) {
+          this.#deferredRender = false;
+          this.render();
+        }
       });
     });
 
@@ -1624,11 +1783,154 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     new fallback.cls(this.document).render(true);
   }
 
-  static #onSwitchTab(event, target) {
+  #persistAndCloseEditor(pm) {
+    if (!pm || !pm.name) return Promise.resolve(true);
+    if (this.#editorSaves.has(pm)) return this.#editorSaves.get(pm);
+
+    const snapshot = pm.value ?? "";
+    let run;
+    run = Promise.resolve()
+      .then(async () => {
+        if (!this.isEditable || pm.disabled) return true;
+        const editableEl = pm.querySelector("[contenteditable]");
+        if (editableEl) editableEl.setAttribute("contenteditable", "false");
+        try {
+          const currentVal = foundry.utils.getProperty(this.document, pm.name) ?? "";
+          const base = this.#editorBaselines.get(pm) ?? { raw: currentVal, serialized: currentVal };
+          const userEdited = snapshot !== base.serialized && snapshot !== base.raw;
+          const externalChanged = currentVal !== base.raw && currentVal !== snapshot;
+
+          if (userEdited) {
+            if (externalChanged) {
+              const DialogV2 = foundry.applications?.api?.DialogV2;
+              let choice = "keep";
+              if (DialogV2?.wait) {
+                choice = await DialogV2.wait({
+                  window: { title: game.i18n.localize("PARAGON.Biography.SaveConflictTitle") },
+                  content: `<p>${foundry.utils.escapeHTML(game.i18n.localize("PARAGON.Biography.SaveConflict"))}</p>`,
+                  buttons: [
+                    {
+                      action: "keep",
+                      label: game.i18n.localize("PARAGON.Biography.KeepEditing"),
+                      default: true,
+                    },
+                    {
+                      action: "discard",
+                      label: game.i18n.localize("PARAGON.Biography.DiscardAndReload"),
+                    },
+                  ],
+                  rejectClose: false,
+                });
+              } else {
+                ui.notifications?.warn(game.i18n.localize("PARAGON.Biography.SaveConflict"));
+              }
+              if (choice !== "discard") {
+                if (editableEl && pm.open) editableEl.setAttribute("contenteditable", "true");
+                return false;
+              }
+              // Discard draft: enrich latest stored text first, then close editor and reset local value/preview synchronously
+              const latestVal = foundry.utils.getProperty(this.document, pm.name) ?? "";
+              const enriched = await enrichBioHTML(latestVal, this.document);
+              this.#deferredRender = true;
+              if (pm.isConnected && pm.open && typeof pm.save === "function") {
+                this.#closingEditors.add(pm);
+                try {
+                  pm.save();
+                } finally {
+                  this.#closingEditors.delete(pm);
+                }
+              }
+              if (pm.isConnected && !pm.open && !pm.classList.contains("active")) {
+                pm.value = latestVal;
+                this.#editorBaselines.set(pm, { raw: latestVal, serialized: latestVal });
+                const previewEl = pm.querySelector(".editor-content");
+                if (previewEl) {
+                  previewEl.innerHTML = enriched
+                    || `<p class="paragon-bio-placeholder">${foundry.utils.escapeHTML(game.i18n.localize("PARAGON.Biography.EmptyEditor"))}</p>`;
+                }
+              }
+              return true;
+            }
+            if (snapshot !== currentVal) {
+              await this.document.update({ [pm.name]: snapshot });
+            }
+            this.#editorBaselines.set(pm, { raw: snapshot, serialized: snapshot });
+          }
+
+          // Only close if the editor's draft still matches the persisted snapshot
+          if ((pm.value ?? "") !== snapshot) {
+            if (editableEl && pm.open) editableEl.setAttribute("contenteditable", "true");
+            return false;
+          }
+          if (pm.isConnected && pm.open && typeof pm.save === "function") {
+            this.#closingEditors.add(pm);
+            try {
+              pm.save();
+            } finally {
+              this.#closingEditors.delete(pm);
+            }
+          }
+          return true;
+        } catch (err) {
+          ui.notifications?.error(err?.message || String(err));
+          if (editableEl && pm.open) editableEl.setAttribute("contenteditable", "true");
+          return false;
+        }
+      })
+      .finally(() => {
+        if (this.#editorSaves.get(pm) === run) this.#editorSaves.delete(pm);
+      });
+
+    this.#editorSaves.set(pm, run);
+    return run;
+  }
+
+  async #flushOpenEditors() {
+    if (!this.element || !this.isEditable) return true;
+    while (true) {
+      const openEditors = [...this.element.querySelectorAll("prose-mirror[name]")].filter(
+        (pm) => pm.open || pm.hasAttribute("open") || pm.classList.contains("active"),
+      );
+      if (!openEditors.length) break;
+      for (const pm of openEditors) {
+        if (!pm.classList.contains("active")) return false;
+        const saved = await this.#persistAndCloseEditor(pm);
+        if (!saved) return false;
+      }
+    }
+    if (this.#hasOpenEditor()) return false;
+    this.#deferredRender = false;
+    return true;
+  }
+
+  async #runWithEditorFlush(action, fallbackResult = undefined) {
+    if (this.#flushingEditors) return fallbackResult;
+    this.#flushingEditors = true;
+    try {
+      if (!(await this.#flushOpenEditors())) return fallbackResult;
+      return await action();
+    } finally {
+      this.#flushingEditors = false;
+    }
+  }
+
+  static async #onSwitchTab(event, target) {
     const tabId = target.dataset.tab;
     if (!tabId || tabId === this.#activeTab) return;
-    this.#activeTab = tabId;
-    this.render();
+    await this.#runWithEditorFlush(async () => {
+      this.#activeTab = tabId;
+      await this.render({ force: true });
+    });
+  }
+
+  static async #onSelectBioNote(event, target) {
+    const noteKey = target.dataset.note;
+    if (!noteKey || noteKey === this.#activeBioNote) return;
+    if (!BIO_NOTE_KEYS.some((n) => n.key === noteKey)) return;
+    await this.#runWithEditorFlush(async () => {
+      this.#activeBioNote = noteKey;
+      await this.render({ force: true });
+    });
   }
 
   static #onSetInventoryFilter(event, target) {

@@ -2264,6 +2264,256 @@
   text-shadow: 0 0 8px var(--pg-accent-glow);
 }
 
+/* M4: Biography & Journal Tab (Foundry v14 ProseMirror) */
+.paragon-bio-layout {
+  padding: 0.9rem 1.2rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  height: 100%;
+  min-height: 0;
+}
+
+.paragon-bio-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.65rem 0.9rem;
+  background: var(--pg-surface);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 8px;
+}
+
+.paragon-bio-avatar {
+  width: 52px;
+  height: 52px;
+  flex: 0 0 52px;
+  padding: 0;
+  border: 1px solid var(--pg-border-strong);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #0d0807;
+  cursor: pointer;
+}
+
+.paragon-bio-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  border: none;
+  display: block;
+}
+
+.paragon-bio-identity-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 160px;
+  flex: 1 1 220px;
+}
+
+.paragon-bio-name {
+  margin: 0;
+  border: none;
+  font-family: var(--pg-font-display);
+  font-size: 1.25rem;
+  color: var(--pg-accent);
+  line-height: 1.15;
+}
+
+.paragon-bio-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.82rem;
+  color: var(--pg-text-muted);
+}
+
+.paragon-bio-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-left: auto;
+}
+
+.paragon-bio-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.paragon-bio-field span {
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--pg-text-muted);
+}
+
+.paragon-bio-field input {
+  width: 10.5rem;
+  height: 1.7rem;
+  padding: 0 0.45rem;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 4px;
+  color: var(--pg-text-primary);
+  font-size: 0.82rem;
+}
+
+.paragon-bio-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 0.85rem;
+  align-items: start;
+}
+
+.paragon-bio-columns.is-single {
+  grid-template-columns: 1fr;
+}
+
+.paragon-bio-main,
+.paragon-bio-side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.paragon-bio-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.paragon-bio-panel .paragon-panel-header {
+  margin-bottom: 0;
+}
+
+.paragon-notebooks-header {
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.paragon-notebook-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.paragon-notebook-tabs .paragon-toolbar-btn {
+  height: 1.65rem;
+  padding: 0 0.5rem;
+  font-size: 0.72rem;
+  max-width: 11.5rem;
+}
+
+.paragon-notebook-tabs .paragon-toolbar-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paragon-note-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 50%;
+  background: var(--pg-accent);
+  box-shadow: 0 0 5px var(--pg-accent-glow);
+}
+
+.paragon-notebook-title-row {
+  display: flex;
+}
+
+.paragon-notebook-title {
+  width: 100%;
+  height: 1.85rem;
+  padding: 0 0.5rem;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 4px;
+  color: var(--pg-accent);
+  font-family: var(--pg-font-display);
+  font-size: 0.86rem;
+}
+
+/* Native Foundry v14 <prose-mirror> themed in Clay & Ember */
+.paragon-prosemirror {
+  display: block;
+  min-height: 170px;
+  background: rgba(0, 0, 0, 0.26);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 6px;
+  padding: 0.55rem 0.7rem;
+  color: var(--pg-text-prose);
+  font-family: var(--pg-font-prose);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.paragon-prosemirror .editor-content {
+  min-height: 145px;
+  color: var(--pg-text-prose);
+}
+
+.paragon-prosemirror .editor-content p {
+  margin: 0 0 0.5rem;
+}
+
+.paragon-prosemirror .editor-content p:last-child {
+  margin-bottom: 0;
+}
+
+.paragon-prosemirror .editor-menu {
+  background: rgba(14, 9, 8, 0.9);
+  border-bottom: 1px solid var(--pg-border-faint);
+  border-radius: 4px 4px 0 0;
+}
+
+.paragon-prosemirror button.toggle {
+  color: var(--pg-accent);
+  background: rgba(14, 9, 8, 0.78);
+  border: 1px solid var(--pg-border);
+  border-radius: 4px;
+}
+
+.paragon-prosemirror button.toggle:hover {
+  border-color: var(--pg-accent);
+  background: var(--pg-surface-hover);
+}
+
+.paragon-bio-placeholder {
+  color: var(--pg-text-dim);
+  font-style: italic;
+  margin: 0;
+}
+
+.paragon-quick-notes {
+  width: 100%;
+  min-height: 120px;
+  resize: vertical;
+  padding: 0.55rem 0.7rem;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 6px;
+  color: var(--pg-text-prose);
+  font-family: var(--pg-font-prose);
+  font-size: 0.86rem;
+  line-height: 1.45;
+  box-sizing: border-box;
+}
+
+.paragon-quick-notes:focus {
+  border-color: var(--pg-accent);
+  box-shadow: none;
+  outline: none;
+}
+
 @container paragon-topbar (max-width: 1060px) {
   .paragon-tabs {
     gap: 0.12rem;
@@ -2324,6 +2574,10 @@
   }
 
   .paragon-spells-header {
+    grid-template-columns: 1fr;
+  }
+
+  .paragon-bio-columns {
     grid-template-columns: 1fr;
   }
 }
