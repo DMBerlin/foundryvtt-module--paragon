@@ -458,23 +458,64 @@
 .paragon-class-row {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  gap: 0.45rem;
+  gap: 0.2rem;
   width: 100%;
-  padding: 0.24rem 0.4rem;
   background: var(--pg-surface);
   border: 1px solid var(--pg-border-faint);
   border-radius: 4px;
+  padding-right: 0.2rem;
+}
+
+.paragon-class-row:hover {
+  border-color: var(--pg-accent);
+  background: var(--pg-surface-hover);
+}
+
+.paragon-class-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.45rem;
+  padding: 0.24rem 0.4rem;
+  background: transparent;
+  border: none;
   color: var(--pg-text-primary);
   font-size: 0.82rem;
   text-align: left;
   cursor: pointer;
 }
 
-.paragon-class-row:hover {
-  border-color: var(--pg-accent);
-  background: var(--pg-surface-hover);
+.paragon-class-main:hover {
   color: var(--pg-accent-bright);
+}
+
+.paragon-class-delete {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+  color: var(--pg-text-dim);
+  font-size: 0.72rem;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 140ms ease, color 140ms ease;
+}
+
+.paragon-class-row:hover .paragon-class-delete,
+.paragon-class-delete:focus-visible {
+  opacity: 1;
+}
+
+.paragon-class-delete:hover {
+  color: var(--pg-danger);
 }
 
 .paragon-class-lvl {
