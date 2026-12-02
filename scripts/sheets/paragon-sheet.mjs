@@ -529,7 +529,14 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     this.#tooltipToken++;
     if (this.#tooltipTarget) {
       if (game.tooltip?.element === this.#tooltipTarget) {
+        const tipEl = game.tooltip.tooltip;
         game.tooltip.deactivate();
+        // Hide immediately so Foundry's 500ms fade-out never flashes unstyled markup when opening a context menu
+        if (tipEl && !tipEl.classList.contains("active")) {
+          tipEl.style.transition = "none";
+          void tipEl.offsetHeight;
+          tipEl.style.removeProperty("transition");
+        }
       }
       this.#tooltipTarget = null;
     }
@@ -554,6 +561,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
   #scheduleItemTooltip(el, itemId) {
     this.#cancelItemTooltip();
+    if (this.#itemContextMenu && ui.context === this.#itemContextMenu) return;
+    if (document.getElementById("context-menu")) return;
     const item = this.document.items.get(itemId);
     if (!item || !game.tooltip) return;
 
@@ -1909,7 +1918,10 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
     // Rich CRPG hover tooltip (exempt middle-click pointerdown so Foundry's native lock works)
     this.element.querySelectorAll("[data-paragon-tooltip='item'][data-item-id]").forEach((el) => {
-      el.addEventListener("pointerenter", () => this.#scheduleItemTooltip(el, el.dataset.itemId));
+      el.addEventListener("pointerenter", (ev) => {
+        if (ev.buttons !== 0) return;
+        this.#scheduleItemTooltip(el, el.dataset.itemId);
+      });
       el.addEventListener("pointerleave", () => this.#cancelItemTooltip());
       el.addEventListener("pointerdown", (ev) => {
         if (ev.button === 1) return;
