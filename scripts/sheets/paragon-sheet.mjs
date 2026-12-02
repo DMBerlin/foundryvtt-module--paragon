@@ -300,9 +300,11 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #inventoryView = "grid";
   #windowedPosition = null;
   #resizeListener = null;
+  #keydownListener = null;
   #tooltipTimer = null;
   #tooltipToken = 0;
   #tooltipTarget = null;
+  #lockedTooltips = new Set();
 
   static DEFAULT_OPTIONS = {
     id: "paragon-sheet-{id}",
@@ -439,6 +441,23 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     }
   }
 
+  #trackLockedTooltip(lockedEl) {
+    for (const existing of this.#lockedTooltips) {
+      if (!existing.isConnected) this.#lockedTooltips.delete(existing);
+    }
+    if (lockedEl?.isConnected) this.#lockedTooltips.add(lockedEl);
+  }
+
+  #trackOwnLockedTooltips() {
+    requestAnimationFrame(() => {
+      const selector = `.locked-tooltip.paragon-item-tooltip [data-paragon-sheet="${CSS.escape(this.id)}"]`;
+      document.querySelectorAll(selector).forEach((card) => {
+        const clone = card.closest(".locked-tooltip");
+        if (clone) this.#trackLockedTooltip(clone);
+      });
+    });
+  }
+
   #scheduleItemTooltip(el, itemId) {
     this.#cancelItemTooltip();
     const item = this.document.items.get(itemId);
@@ -460,7 +479,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         equipped: isItemEquipped(item),
         stackSpaces: computeStackSpaces(item),
         weaponStats: item.type === "arma" ? extractWeaponStats(item) : null,
-        action: el.dataset.action || "",
+        action: el.dataset.tooltipAction || el.dataset.action || "",
+        sheetId: this.id,
       });
       if (token !== this.#tooltipToken || !el.isConnected) return;
       game.tooltip.activate(el, {
@@ -468,6 +488,14 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         cssClass: "paragon-item-tooltip",
         direction,
       });
+      // Apply overlay fade & pin hint only when description genuinely overflows (zero layout shift)
+      const tipEl = game.tooltip.tooltip;
+      const descEl = tipEl?.querySelector(".pg-tt-desc");
+      const cardEl = tipEl?.querySelector(".pg-tt-card");
+      if (descEl && cardEl && descEl.scrollHeight > descEl.clientHeight + 2) {
+        descEl.classList.add("is-overflowing");
+        cardEl.classList.add("is-overflowing");
+      }
     }, 140);
   }
 
@@ -478,9 +506,23 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
   async _onClose(options) {
     this.#cancelItemTooltip();
+    for (const lockedEl of this.#lockedTooltips) {
+      if (lockedEl.isConnected) {
+        if (typeof game.tooltip?.dismissLockedTooltip === "function") {
+          game.tooltip.dismissLockedTooltip(lockedEl);
+        } else {
+          lockedEl.remove();
+        }
+      }
+    }
+    this.#lockedTooltips.clear();
     if (this.#resizeListener) {
       window.removeEventListener("resize", this.#resizeListener);
       this.#resizeListener = null;
+    }
+    if (this.#keydownListener) {
+      window.removeEventListener("keydown", this.#keydownListener);
+      this.#keydownListener = null;
     }
     return super._onClose(options);
   }
@@ -1191,6 +1233,21 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       window.addEventListener("resize", this.#resizeListener);
     }
 
+    if (!this.#keydownListener) {
+      this.#keydownListener = (ev) => {
+        if (ev.key?.toLowerCase() !== "t" || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+        if (ev.target?.matches?.("input, textarea, select, [contenteditable]")) return;
+        if (!this.#tooltipTarget || game.tooltip?.element !== this.#tooltipTarget) return;
+        if (typeof game.tooltip?.lockTooltip === "function") {
+          ev.preventDefault();
+          const locked = game.tooltip.lockTooltip();
+          if (locked) this.#trackLockedTooltip(locked);
+          else this.#trackOwnLockedTooltips();
+        }
+      };
+      window.addEventListener("keydown", this.#keydownListener);
+    }
+
     // Right-click on class rows removes the class (with confirmation); other items open their sheet
     this.element.querySelectorAll("[data-item-id]").forEach((el) => {
       el.addEventListener("contextmenu", async (ev) => {
@@ -1208,11 +1265,17 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       });
     });
 
-    // Rich CRPG hover tooltip on inventory, paper-doll, attack and combat item elements
+    // Rich CRPG hover tooltip (exempt middle-click pointerdown so Foundry's native lock works)
     this.element.querySelectorAll("[data-paragon-tooltip='item'][data-item-id]").forEach((el) => {
       el.addEventListener("pointerenter", () => this.#scheduleItemTooltip(el, el.dataset.itemId));
       el.addEventListener("pointerleave", () => this.#cancelItemTooltip());
-      el.addEventListener("pointerdown", () => this.#cancelItemTooltip());
+      el.addEventListener("pointerdown", (ev) => {
+        if (ev.button === 1) return;
+        this.#cancelItemTooltip();
+      });
+      el.addEventListener("pointerup", (ev) => {
+        if (ev.button === 1) this.#trackOwnLockedTooltips();
+      });
       el.addEventListener("dragstart", () => this.#cancelItemTooltip());
     });
 

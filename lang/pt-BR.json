@@ -153,6 +153,7 @@
       "Execution": "Execução",
       "Price": "Preço",
       "NoDescription": "Sem descrição registrada.",
+      "PinHint": "Clique do meio ou pressione T para fixar e rolar",
       "HintEquippable": "Clique: equipar/desequipar · Botão direito: editar · Arraste para um slot ou hotbar",
       "HintRollWeapon": "Clique: rolar ataque · Botão direito: editar",
       "HintConsumable": "Clique: usar · Botão direito: editar · Arraste para a hotbar",

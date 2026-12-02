@@ -1596,12 +1596,21 @@
   font-size: 0.82rem;
 }
 
-/* Rich CRPG Item Hover Tooltip (rendered inside Foundry's #tooltip) */
+/* Rich CRPG Item Hover Tooltip (rendered inside Foundry's #tooltip / .locked-tooltip) */
+.paragon-attack-icon[data-paragon-tooltip]:hover,
+.paragon-item-icon[data-paragon-tooltip]:hover {
+  border-color: var(--pg-accent-bright);
+  box-shadow: 0 0 8px var(--pg-accent-glow);
+}
+
 #tooltip.paragon-item-tooltip,
 .paragon-item-tooltip {
   padding: 0;
-  max-width: 340px;
+  max-width: 380px;
   min-width: 260px;
+  max-height: calc(100vh - 16px);
+  display: flex;
+  flex-direction: column;
   background: linear-gradient(180deg, #160f0d 0%, #201311 65%, #371614 100%);
   border: 1px solid rgba(243, 215, 150, 0.5);
   border-radius: 8px;
@@ -1616,6 +1625,8 @@
 .pg-tt-card {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .pg-tt-head {
@@ -1718,15 +1729,28 @@
   color: #d8cfc2;
 }
 
+.pg-tt-desc-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 .pg-tt-desc {
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 0.55rem 0.8rem;
   font-size: 0.8rem;
   line-height: 1.4;
   color: #d8cfc2;
-  max-height: 190px;
+  max-height: min(300px, 38vh);
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(180deg, #000 82%, transparent 100%);
-  mask-image: linear-gradient(180deg, #000 82%, transparent 100%);
+}
+
+.pg-tt-desc.is-overflowing {
+  -webkit-mask-image: linear-gradient(180deg, #000 72%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 72%, transparent 100%);
 }
 
 .pg-tt-desc p {
@@ -1740,8 +1764,38 @@
 .pg-tt-desc.is-empty {
   color: #73675d;
   font-style: italic;
+}
+
+.pg-tt-pin-hint {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0.22rem 0.8rem;
+  background: linear-gradient(180deg, rgba(22, 15, 13, 0.72), rgba(22, 15, 13, 0.96));
+  font-size: 0.7rem;
+  color: #f3d796;
+  text-align: center;
+  pointer-events: none;
+}
+
+.pg-tt-card.is-overflowing .pg-tt-pin-hint {
+  display: block;
+}
+
+/* Native Foundry v14 pinned tooltip: keeps exact preview geometry so proximity bounds stay accurate */
+.locked-tooltip.paragon-item-tooltip .pg-tt-desc {
+  overflow-y: auto;
+  overscroll-behavior: contain;
   -webkit-mask-image: none;
   mask-image: none;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(243, 215, 150, 0.45) transparent;
+}
+
+.locked-tooltip.paragon-item-tooltip .pg-tt-pin-hint {
+  display: none;
 }
 
 .pg-tt-foot {

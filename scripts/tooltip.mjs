@@ -111,7 +111,7 @@ function resolveActionHintKey(item, action) {
 
 export async function buildItemTooltipHTML(
   item,
-  { equipped = false, stackSpaces = 0, weaponStats = null, action = "" } = {},
+  { equipped = false, stackSpaces = 0, weaponStats = null, action = "", sheetId = "" } = {},
 ) {
   const subtitle = getItemSubtitle(item);
   const metrics = getItemMetrics(item, { stackSpaces, weaponStats });
@@ -157,9 +157,10 @@ export async function buildItemTooltipHTML(
     : `<div class="pg-tt-desc is-empty">${esc(game.i18n.localize("PARAGON.Tooltip.NoDescription"))}</div>`;
 
   const hintKey = resolveActionHintKey(item, action);
+  const pinHint = game.i18n.localize("PARAGON.Tooltip.PinHint");
 
   return `
-    <div class="pg-tt-card">
+    <div class="pg-tt-card" data-paragon-sheet="${esc(sheetId)}">
       <header class="pg-tt-head">
         <img class="pg-tt-icon" src="${esc(item.img || "icons/svg/item-bag.svg")}" alt="" />
         <div class="pg-tt-titles">
@@ -172,7 +173,10 @@ export async function buildItemTooltipHTML(
       </header>
       ${metricsHtml}
       ${tagsHtml}
-      ${descHtml}
+      <div class="pg-tt-desc-wrap">
+        ${descHtml}
+        <div class="pg-tt-pin-hint">${esc(pinHint)}</div>
+      </div>
       <footer class="pg-tt-foot">${esc(game.i18n.localize(hintKey))}</footer>
     </div>
   `;
