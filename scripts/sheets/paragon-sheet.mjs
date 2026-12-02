@@ -1741,7 +1741,11 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         {
           jQuery: false,
           fixed: true,
-          onOpen: () => this.#cancelItemTooltip(),
+          onOpen: () => {
+            this.#cancelItemTooltip();
+            const menuEl = this.#itemContextMenu?.element ?? document.getElementById("context-menu");
+            menuEl?.classList.add("paragon-context-menu");
+          },
         },
       );
     }

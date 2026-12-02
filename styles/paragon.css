@@ -1905,15 +1905,66 @@
   scrollbar-color: rgba(243, 215, 150, 0.45) transparent;
 }
 
-/* Native ContextMenu danger entry */
-#context-menu li.context-item.paragon-ctx-danger {
-  border-top: 1px solid rgba(232, 220, 200, 0.14);
+/* Native Foundry v14 ContextMenu themed in Clay & Ember (scoped strictly to Paragon) */
+#context-menu.paragon-context-menu {
+  background: linear-gradient(180deg, #160f0d 0%, #201311 65%, #371614 100%);
+  border: 1px solid rgba(243, 215, 150, 0.48);
+  border-radius: 7px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.78), inset 0 0 0 1px rgba(232, 220, 200, 0.08);
+  color: #efe6d8;
+  font-family: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+  padding: 0.25rem;
+  min-width: 170px;
+}
+
+#context-menu.paragon-context-menu ol.context-items {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+#context-menu.paragon-context-menu li.context-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.34rem 0.58rem;
+  border-radius: 4px;
+  color: #efe6d8;
+  font-size: 0.84rem;
+  line-height: 1.25;
+  text-shadow: none;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+#context-menu.paragon-context-menu li.context-item i {
+  width: 0.95rem;
+  text-align: center;
+  color: #f3d796;
+  font-size: 0.78rem;
+}
+
+#context-menu.paragon-context-menu li.context-item:hover {
+  background: rgba(96, 36, 28, 0.55);
+  color: #fce4a6;
+  text-shadow: none;
+}
+
+#context-menu.paragon-context-menu li.context-item.paragon-ctx-danger {
+  border-top: 1px solid rgba(232, 220, 200, 0.16);
+  border-radius: 0 0 4px 4px;
   margin-top: 0.2rem;
-  padding-top: 0.2rem;
+  padding-top: 0.4rem;
   color: #e87a6b;
 }
 
-#context-menu li.context-item.paragon-ctx-danger:hover {
+#context-menu.paragon-context-menu li.context-item.paragon-ctx-danger i {
+  color: #d95d4c;
+}
+
+#context-menu.paragon-context-menu li.context-item.paragon-ctx-danger:hover {
+  background: rgba(145, 34, 28, 0.45);
   color: #ffb2a7;
 }
 
