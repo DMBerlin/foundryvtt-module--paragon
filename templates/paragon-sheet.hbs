@@ -342,39 +342,14 @@
               {{/each}}
             </div>
 
-            {{!-- Center Full-Body Arch (Anatomical silhouette when no custom full-body art) --}}
-            <div class="paragon-arch-stage">
-              <div class="paragon-arch-glow"></div>
-              {{#if hasCustomArt}}
-                <img class="paragon-fullbody" src="{{fullBodyArt}}" alt="{{actor.name}}" />
-              {{else}}
-                <svg class="paragon-silhouette" viewBox="0 0 220 460" role="img" aria-label="{{localize 'PARAGON.PaperDoll.Title'}}">
-                  <g fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
-                    {{!-- Subtle Vitruvian guide lines --}}
-                    <line x1="110" y1="24" x2="110" y2="438" stroke-opacity="0.22" stroke-dasharray="3 5" />
-                    <circle cx="110" cy="186" r="76" fill="none" stroke-opacity="0.14" />
-                    {{!-- Head & Neck --}}
-                    <ellipse cx="110" cy="56" rx="21" ry="26" />
-                    <path d="M100 81 L100 97 L120 97 L120 81" />
-                    {{!-- Shoulders, Torso & Pelvis --}}
-                    <path d="M100 97 L64 108 C54 111 49 120 47 132 L36 218 C34 226 38 232 44 233 C50 234 55 229 57 220 L69 148 L74 148 L70 218 L74 252 L146 252 L150 218 L146 148 L151 148 L163 220 C165 229 170 234 176 233 C182 232 186 226 184 218 L173 132 C171 120 166 111 156 108 L120 97 Z" />
-                    {{!-- Legs & Boots --}}
-                    <path d="M74 252 L68 344 L64 416 C63 426 68 432 76 432 L88 432 C94 432 97 427 97 418 L103 344 L108 278 L112 278 L117 344 L123 418 C123 427 126 432 132 432 L144 432 C152 432 157 426 156 416 L152 344 L146 252 Z" />
-                  </g>
-                </svg>
-              {{/if}}
-              {{#if editable}}
-                <div class="paragon-art-actions">
-                  <button type="button" class="paragon-icon-btn" data-action="pickFullBodyArt" title="{{localize 'PARAGON.Actions.PickFullBodyArt'}}">
-                    <i class="fa-solid fa-image"></i>
-                  </button>
-                  {{#if hasCustomArt}}
-                    <button type="button" class="paragon-icon-btn" data-action="resetFullBodyArt" title="{{localize 'PARAGON.Actions.ResetFullBodyArt'}}">
-                      <i class="fa-solid fa-rotate-left"></i>
-                    </button>
-                  {{/if}}
-                </div>
-              {{/if}}
+            {{!-- Center Virtual Grid Token Preview (Read-only) --}}
+            <div class="paragon-arch-stage paragon-token-stage" style="--pg-token-span: {{tokenPreview.gridSpan}}; --pg-token-scale: {{tokenPreview.scale}};">
+              <div class="paragon-tactical-grid" aria-hidden="true"></div>
+              <div class="paragon-grid-vignette" aria-hidden="true"></div>
+              <div class="paragon-token-cell" aria-hidden="true"></div>
+              <div class="paragon-token-preview">
+                <img src="{{tokenPreview.src}}" alt="{{actor.name}}" draggable="false" />
+              </div>
             </div>
 
             {{!-- Right Slots: Worn Items (dynamic limit from T20) --}}

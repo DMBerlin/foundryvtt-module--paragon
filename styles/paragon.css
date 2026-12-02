@@ -903,8 +903,11 @@
   white-space: nowrap;
 }
 
-/* Arched Full-Body Stage */
-.paragon-arch-stage {
+/* Virtual Grid Token Preview Stage (Read-only) */
+.paragon-arch-stage.paragon-token-stage {
+  --pg-grid-cell: 56px;
+  --pg-token-span: 1;
+  --pg-token-scale: 1;
   position: relative;
   height: 100%;
   min-height: 280px;
@@ -914,71 +917,59 @@
   overflow: hidden;
   border-radius: 140px 140px 10px 10px;
   border: 1px solid var(--pg-border);
-  background:
-    radial-gradient(ellipse at 50% 62%, rgba(243, 215, 150, 0.14), rgba(14, 9, 8, 0.86) 72%),
-    linear-gradient(180deg, rgba(75, 26, 24, 0.28), rgba(14, 9, 8, 0.9));
-  box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.7);
+  background: #120c0a;
+  box-shadow: inset 0 0 32px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+  user-select: none;
 }
 
-.paragon-arch-glow {
+.paragon-tactical-grid {
   position: absolute;
   inset: 0;
-  width: 68%;
-  margin: 0 auto;
-  background: linear-gradient(180deg, transparent, rgba(243, 215, 150, 0.07) 45%, transparent);
-  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(243, 215, 150, 0.1) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(243, 215, 150, 0.1) 1px, transparent 1px);
+  background-size: var(--pg-grid-cell) var(--pg-grid-cell);
+  background-position: calc(50% - var(--pg-grid-cell) / 2) calc(50% - var(--pg-grid-cell) / 2);
 }
 
-.paragon-fullbody {
+.paragon-grid-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    rgba(243, 215, 150, 0.08) 0%,
+    rgba(20, 12, 10, 0.35) 55%,
+    rgba(10, 6, 5, 0.9) 100%
+  );
+}
+
+.paragon-token-cell {
+  position: absolute;
+  width: calc(var(--pg-grid-cell) * var(--pg-token-span));
+  height: calc(var(--pg-grid-cell) * var(--pg-token-span));
+  border: 1px dashed rgba(243, 215, 150, 0.32);
+  background: rgba(243, 215, 150, 0.04);
+  box-shadow: 0 0 18px rgba(243, 215, 150, 0.08);
+}
+
+.paragon-token-preview {
   position: relative;
-  z-index: 1;
-  max-width: 96%;
-  max-height: 96%;
+  z-index: 2;
+  width: calc(var(--pg-grid-cell) * var(--pg-token-span));
+  height: calc(var(--pg-grid-cell) * var(--pg-token-span));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.paragon-token-preview img {
+  width: 100%;
+  height: 100%;
   object-fit: contain;
   border: none;
-  filter: drop-shadow(0 12px 20px rgba(0, 0, 0, 0.65));
-}
-
-.paragon-silhouette {
-  position: relative;
-  z-index: 1;
-  width: 72%;
-  height: 86%;
-  max-width: 210px;
-  max-height: 410px;
-  color: var(--pg-accent);
-  opacity: 0.72;
-  filter: drop-shadow(0 0 14px rgba(243, 215, 150, 0.14));
-  pointer-events: none;
-}
-
-.paragon-art-actions {
-  position: absolute;
-  top: 0.65rem;
-  right: 0.65rem;
-  z-index: 2;
-  display: flex;
-  gap: 0.35rem;
-  opacity: 0.22;
-  transition: opacity 150ms ease;
-}
-
-.paragon-arch-stage:hover .paragon-art-actions {
-  opacity: 1;
-}
-
-.paragon-icon-btn {
-  width: 1.85rem;
-  height: 1.85rem;
-  border-radius: 50%;
-  border: 1px solid var(--pg-border);
-  background: rgba(20, 14, 12, 0.88);
-  color: var(--pg-accent);
-  cursor: pointer;
-}
-
-.paragon-icon-btn:hover {
-  border-color: var(--pg-accent);
+  transform: scale(var(--pg-token-scale));
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.78));
 }
 
 /* 10 Hotbar Slots Mapped to Foundry Hotkeys (1-9, 0) */

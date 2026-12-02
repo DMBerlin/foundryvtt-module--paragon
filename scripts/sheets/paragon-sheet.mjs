@@ -845,6 +845,18 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
     const traits = buildTraitsContext(system);
 
+    const tokenDoc = actor.token || actor.prototypeToken;
+    const tokenSrc = tokenDoc?.texture?.src || actor.img;
+    const rawScale = Number(tokenDoc?.texture?.scaleX);
+    const tokenScale = Number.isFinite(rawScale) && rawScale > 0 ? Math.max(0.7, Math.min(1.6, rawScale)) : 1;
+    const rawSpan = Math.round(Number(tokenDoc?.width) || 1);
+    const tokenGridSpan = Math.max(1, Math.min(3, rawSpan));
+    const tokenPreview = {
+      src: tokenSrc,
+      scale: tokenScale,
+      gridSpan: tokenGridSpan,
+    };
+
     return {
       ...context,
       actor,
@@ -853,8 +865,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       manualResources,
       displayMode,
       isFullscreen: displayMode === DISPLAY_MODES.FULLSCREEN,
-      fullBodyArt: customArt || actor.img,
-      hasCustomArt: Boolean(customArt),
+      tokenPreview,
       race: raceItem ? { id: raceItem.id, name: raceItem.name } : null,
       classesSummary,
       isMulticlass,
