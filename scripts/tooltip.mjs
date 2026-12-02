@@ -48,6 +48,7 @@ function getItemSubtitle(item) {
 function getItemMetrics(item, { stackSpaces, weaponStats }) {
   const t20 = CONFIG.T20 ?? {};
   const sys = item.system ?? {};
+  const labels = item.labels ?? {};
   const metrics = [];
 
   if (item.type === "arma") {
@@ -60,7 +61,9 @@ function getItemMetrics(item, { stackSpaces, weaponStats }) {
     if (weaponStats?.critical) {
       metrics.push({ label: game.i18n.localize("PARAGON.HeroSummary.Critical"), value: weaponStats.critical });
     }
-    if (sys.alcance && sys.alcance !== "none") {
+    if (labels.range) {
+      metrics.push({ label: game.i18n.localize("PARAGON.Tooltip.Range"), value: labels.range });
+    } else if (sys.alcance && sys.alcance !== "none") {
       metrics.push({ label: game.i18n.localize("PARAGON.Tooltip.Range"), value: localizeConfig(t20.distanceUnits, sys.alcance) });
     }
   } else if (item.type === "equipamento") {
@@ -73,23 +76,26 @@ function getItemMetrics(item, { stackSpaces, weaponStats }) {
       metrics.push({ label: game.i18n.localize("PARAGON.Tooltip.ArmorPenalty"), value: `${penVal}` });
     }
   } else if (item.type === "consumivel" || item.type === "poder" || item.type === "magia") {
-    const exec = sys.ativacao?.execucao;
-    if (exec) {
-      metrics.push({ label: game.i18n.localize("PARAGON.Tooltip.Execution"), value: localizeConfig(t20.abilityActivationTypes, exec) });
+    const execText = labels.ativacao
+      || (sys.ativacao?.execucao ? localizeConfig(t20.abilityActivationTypes, sys.ativacao.execucao) : "");
+    if (execText) {
+      metrics.push({ label: game.i18n.localize("PARAGON.Tooltip.Execution"), value: execText });
     }
     const cost = Number(sys.ativacao?.custo) || 0;
     if (cost > 0) {
       metrics.push({ label: game.i18n.localize("PARAGON.Header.PM"), value: `${cost} PM` });
     }
-    if (sys.alcance && sys.alcance !== "none") {
-      metrics.push({ label: game.i18n.localize("PARAGON.Tooltip.Range"), value: localizeConfig(t20.distanceUnits, sys.alcance) });
+    const rangeText = labels.range
+      || (sys.alcance && sys.alcance !== "none" ? localizeConfig(t20.distanceUnits, sys.alcance) : "");
+    if (rangeText) {
+      metrics.push({ label: game.i18n.localize("PARAGON.Tooltip.Range"), value: rangeText });
     }
-    if (sys.duracao?.units && sys.duracao.units !== "none") {
-      const durVal = sys.duracao.value ? `${sys.duracao.value} ` : "";
-      metrics.push({
-        label: game.i18n.localize("PARAGON.Tooltip.Duration"),
-        value: `${durVal}${localizeConfig(t20.timePeriods, sys.duracao.units)}`,
-      });
+    const durText = labels.duration
+      || (sys.duracao?.units && sys.duracao.units !== "none"
+        ? `${sys.duracao.value ? `${sys.duracao.value} ` : ""}${localizeConfig(t20.timePeriods, sys.duracao.units)}`
+        : "");
+    if (durText) {
+      metrics.push({ label: game.i18n.localize("PARAGON.Tooltip.Duration"), value: durText });
     }
     if (item.type === "magia") {
       if (sys.alvo) {

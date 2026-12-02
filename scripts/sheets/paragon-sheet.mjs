@@ -209,19 +209,38 @@ const SPELL_CIRCLE_COSTS = Object.freeze({ 1: 1, 2: 3, 3: 6, 4: 10, 5: 15 });
 function formatActivationSummary(item) {
   const t20 = CONFIG.T20 ?? {};
   const sys = item.system ?? {};
+  const labels = item.labels ?? {};
   const parts = [];
-  const exec = sys.ativacao?.execucao;
-  if (exec) {
-    const raw = t20.abilityActivationTypes?.[exec];
-    parts.push(typeof raw === "string" ? game.i18n.localize(raw) : exec);
+  if (labels.ativacao) {
+    parts.push(labels.ativacao);
+  } else if (sys.ativacao?.execucao) {
+    const raw = t20.abilityActivationTypes?.[sys.ativacao.execucao];
+    parts.push(typeof raw === "string" ? game.i18n.localize(raw) : sys.ativacao.execucao);
   }
   const cost = Number(sys.ativacao?.custo) || 0;
   if (cost > 0) parts.push(`${cost} PM`);
-  if (sys.alcance && sys.alcance !== "none") {
+  if (labels.range) {
+    parts.push(labels.range);
+  } else if (sys.alcance && sys.alcance !== "none") {
     const rawRange = t20.distanceUnits?.[sys.alcance];
     parts.push(typeof rawRange === "string" ? game.i18n.localize(rawRange) : sys.alcance);
   }
   return parts.join(" · ");
+}
+
+function findManualConditionEffect(actor, statusId) {
+  if (!statusId) return null;
+  return actor.effects.find(
+    (ef) => Boolean(ef.flags?.[MODULE_ID]?.manualCondition) && ef.statuses?.has(statusId),
+  ) || null;
+}
+
+function hasExternalConditionEffect(actor, statusId) {
+  if (!statusId) return false;
+  for (const ef of actor.allApplicableEffects()) {
+    if (ef.statuses?.has(statusId) && !ef.flags?.[MODULE_ID]?.manualCondition) return true;
+  }
+  return false;
 }
 
 function formatItemTooltip(item) {
@@ -330,6 +349,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #tooltipToken = 0;
   #tooltipTarget = null;
   #lockedTooltips = new Set();
+  #pendingStatuses = new Set();
 
   static DEFAULT_OPTIONS = {
     id: "paragon-sheet-{id}",
@@ -385,6 +405,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       toggleEffect: ParagonCharacterSheet.#onToggleEffect,
       editEffect: ParagonCharacterSheet.#onEditEffect,
       createEffect: ParagonCharacterSheet.#onCreateEffect,
+      toggleCondition: ParagonCharacterSheet.#onToggleCondition,
       setSkillsFilter: ParagonCharacterSheet.#onSetSkillsFilter,
       toggleSkillsEdit: ParagonCharacterSheet.#onToggleSkillsEdit,
       toggleSkillTraining: ParagonCharacterSheet.#onToggleSkillTraining,
@@ -949,6 +970,30 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       }))
       .sort((a, b) => Number(a.disabled) - Number(b.disabled) || a.name.localeCompare(b.name, "pt-BR"));
 
+    // Combat Conditions (from CONFIG.statusEffects; exclude auto-managed sobrecarregado)
+    const rawStatusList = Array.isArray(CONFIG.statusEffects)
+      ? CONFIG.statusEffects
+      : Object.values(CONFIG.statusEffects ?? {});
+    const conditions = rawStatusList
+      .filter((st) => st?.id && st.id !== "sobrecarregado")
+      .map((st) => {
+        const manualEffect = findManualConditionEffect(actor, st.id);
+        const active = Boolean(actor.statuses?.has(st.id));
+        const externalOnly = !manualEffect && (active || hasExternalConditionEffect(actor, st.id));
+        const suppressed = Boolean(manualEffect?.isSuppressed);
+        const label = game.i18n.localize(st.name || st.label || st.id);
+        return {
+          id: st.id,
+          label,
+          img: st.img || st.icon || "icons/svg/aura.svg",
+          active,
+          hasManual: Boolean(manualEffect),
+          externalOnly,
+          suppressed,
+        };
+      })
+      .sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
+
     const raceItem = actor.itemTypes.race?.[0] || null;
     const classesSummary = (actor.itemTypes.classe ?? [])
       .map((cls) => ({
@@ -978,8 +1023,12 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       label: ABILITY_LABELS[k].abbr,
     }));
 
-    // M3: Skills (all standard + custom Ofícios)
-    const skillSearch = this.#searchTerms.skills.trim().toLowerCase();
+    const castAbilityOptions = [
+      { value: "", label: "—" },
+      ...defenseAbilityOptions,
+    ];
+
+    // M3: Skills (all standard + custom Ofícios; live search applied in DOM via #applySearchFilter)
     const allSkills = Object.entries(system.pericias ?? {})
       .filter(([key, sk]) => sk && key !== "ofic")
       .map(([key, sk]) => {
@@ -1004,12 +1053,10 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
     const filteredSkills = allSkills.filter((sk) => {
       if (this.#skillsFilter === "trained" && !sk.treinado) return false;
-      if (skillSearch && !sk.label.toLowerCase().includes(skillSearch)) return false;
       return true;
     });
 
-    // M3: Powers grouped by type
-    const powerSearch = this.#searchTerms.powers.trim().toLowerCase();
+    // M3: Powers grouped by type (live search applied in DOM via #applySearchFilter)
     const allPowers = (actor.itemTypes.poder ?? []).map((item) => {
       const tipoKey = item.system?.tipo || "geral";
       const tipoLabel = item.labels?.tipo
@@ -1030,6 +1077,9 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     for (const p of allPowers) {
       if (!powerCategoryMap.has(p.tipoKey)) powerCategoryMap.set(p.tipoKey, p.tipoLabel);
     }
+    if (this.#powersCategory !== "all" && !powerCategoryMap.has(this.#powersCategory)) {
+      this.#powersCategory = "all";
+    }
     const powerCategories = [
       { key: "all", label: game.i18n.localize("PARAGON.Powers.All"), active: this.#powersCategory === "all" },
       ...[...powerCategoryMap.entries()]
@@ -1040,9 +1090,6 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const groupedPowersMap = new Map();
     for (const p of allPowers) {
       if (this.#powersCategory !== "all" && p.tipoKey !== this.#powersCategory) continue;
-      if (powerSearch && !p.name.toLowerCase().includes(powerSearch) && !p.subtipo.toLowerCase().includes(powerSearch)) {
-        continue;
-      }
       if (!groupedPowersMap.has(p.tipoKey)) {
         groupedPowersMap.set(p.tipoKey, { key: p.tipoKey, label: p.tipoLabel, items: [] });
       }
@@ -1052,9 +1099,11 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       .sort((a, b) => a.label.localeCompare(b.label, "pt-BR"))
       .map((g) => ({ ...g, items: g.items.sort((a, b) => a.name.localeCompare(b.name, "pt-BR")) }));
 
-    // M3: Grimoire grouped by circle (1..5)
-    const spellSearch = this.#searchTerms.spells.trim().toLowerCase();
-    const allSpells = (actor.itemTypes.magia ?? []).map((item) => {
+    // M3: Grimoire grouped by circle (1..5; live search applied in DOM via #applySearchFilter)
+    const rawSpells = actor.itemTypes.magia ?? [];
+    const isPreparationCaster = Boolean(actor.getFlag("tormenta20", "mago"))
+      || rawSpells.some((item) => Boolean(item.system?.preparada));
+    const allSpells = rawSpells.map((item) => {
       const circle = Math.max(1, Math.min(5, Number(item.system?.circulo) || 1));
       const schoolKey = item.system?.escola;
       const school = item.labels?.escola
@@ -1068,6 +1117,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         school,
         activation: formatActivationSummary(item),
         prepared: Boolean(item.system?.preparada),
+        canPrepare: isPreparationCaster && item.system?.tipo !== "eng",
         saveCD,
       };
     });
@@ -1087,7 +1137,6 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       .map((c) => {
         const items = allSpells
           .filter((s) => s.circle === c)
-          .filter((s) => !spellSearch || s.name.toLowerCase().includes(spellSearch) || s.school.toLowerCase().includes(spellSearch))
           .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
         return {
           circle: c,
@@ -1136,6 +1185,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       pm: { ...pm, pct: clampPct(pm.value, pm.max) },
       defesa,
       defenseAbilityOptions,
+      castAbilityOptions,
       movementWalk,
       movementUnit,
       spellDC,
@@ -1163,6 +1213,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       inventoryItems: filteredInventory,
       emptyCells,
       effects,
+      conditions,
       skillsList: filteredSkills,
       skillsFilter: this.#skillsFilter,
       skillsEditMode: this.#skillsEditMode,
@@ -1392,6 +1443,34 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     });
   }
 
+  #applySearchFilter(scope) {
+    if (!this.element || !scope) return;
+    const needle = (this.#searchTerms[scope] || "").trim().toLowerCase();
+    const rows = [...this.element.querySelectorAll(`[data-search-scope="${scope}"]`)];
+    let totalVisible = 0;
+    for (const row of rows) {
+      const hay = (row.dataset.searchText || "").toLowerCase();
+      const match = !needle || hay.includes(needle);
+      row.hidden = !match;
+      if (match) totalVisible++;
+    }
+    this.element.querySelectorAll(`[data-search-group="${scope}"]`).forEach((groupEl) => {
+      const groupRows = [...groupEl.querySelectorAll(`[data-search-scope="${scope}"]`)];
+      if (!groupRows.length) {
+        groupEl.hidden = false;
+        return;
+      }
+      const visible = groupRows.filter((r) => !r.hidden).length;
+      groupEl.hidden = Boolean(needle && visible === 0);
+      const badge = groupEl.querySelector("[data-group-count]");
+      if (badge) badge.textContent = String(visible);
+    });
+    const emptyEl = this.element.querySelector(`[data-search-empty="${scope}"]`);
+    if (emptyEl) {
+      emptyEl.hidden = !(needle && rows.length > 0 && totalVisible === 0);
+    }
+  }
+
   async _onRender(context, options) {
     await super._onRender(context, options);
     const displayMode = game.settings.get(MODULE_ID, SETTINGS.DISPLAY_MODE) || DISPLAY_MODES.WINDOWED;
@@ -1437,17 +1516,23 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
     // Live search filters for Skills, Powers, and Spells (updates DOM in-place without losing focus)
     this.element.querySelectorAll("input[data-paragon-search]").forEach((input) => {
+      const scope = input.dataset.paragonSearch;
+      if (scope) this.#applySearchFilter(scope);
       input.addEventListener("input", () => {
-        const scope = input.dataset.paragonSearch;
-        const term = input.value;
-        this.#searchTerms[scope] = term;
-        const needle = term.trim().toLowerCase();
-        this.element.querySelectorAll(`[data-search-scope="${scope}"]`).forEach((row) => {
-          const hay = (row.dataset.searchText || "").toLowerCase();
-          row.hidden = Boolean(needle && !hay.includes(needle));
-        });
+        if (!scope) return;
+        this.#searchTerms[scope] = input.value;
+        this.#applySearchFilter(scope);
       });
     });
+
+    const oficioInput = this.element.querySelector("#paragon-oficio-input");
+    if (oficioInput) {
+      oficioInput.addEventListener("keydown", (ev) => {
+        if (ev.key !== "Enter") return;
+        ev.preventDefault();
+        ParagonCharacterSheet.#onCreateOficio.call(this);
+      });
+    }
 
     // Rich CRPG hover tooltip (exempt middle-click pointerdown so Foundry's native lock works)
     this.element.querySelectorAll("[data-paragon-tooltip='item'][data-item-id]").forEach((el) => {
@@ -1925,6 +2010,34 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     created?.sheet?.render(true);
   }
 
+  static async #onToggleCondition(event, target) {
+    if (!this.isEditable) return;
+    const statusId = target.dataset.statusId;
+    if (!statusId || this.#pendingStatuses.has(statusId)) return;
+    if (typeof this.document.toggleStatusEffect !== "function") return;
+
+    const manualEffect = findManualConditionEffect(this.document, statusId);
+
+    // Condition backed by an external effect (active, disabled, or suppressed) is read-only here
+    if (!manualEffect && (this.document.statuses?.has(statusId) || hasExternalConditionEffect(this.document, statusId))) {
+      return;
+    }
+
+    this.#pendingStatuses.add(statusId);
+    try {
+      if (manualEffect) {
+        await manualEffect.delete();
+      } else {
+        const created = await this.document.toggleStatusEffect(statusId, { active: true });
+        if (created && typeof created.setFlag === "function") {
+          await created.setFlag(MODULE_ID, "manualCondition", true);
+        }
+      }
+    } finally {
+      this.#pendingStatuses.delete(statusId);
+    }
+  }
+
   static #onSetSkillsFilter(event, target) {
     const filter = target.dataset.filter;
     if (!filter || filter === this.#skillsFilter) return;
@@ -1984,7 +2097,12 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     if (!this.isEditable) return;
     const key = target.dataset.skill;
     if (!key || !this.document.system?.pericias?.[key]) return;
-    await this.document.update({ [`system.pericias.-=${key}`]: null });
+    const ForcedDeletion = foundry.data?.operators?.ForcedDeletion;
+    if (ForcedDeletion) {
+      await this.document.update({ system: { pericias: { [key]: new ForcedDeletion() } } });
+    } else {
+      await this.document.update({ [`system.pericias.-=${key}`]: null });
+    }
   }
 
   static #onSetPowersCategory(event, target) {
@@ -2043,8 +2161,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
   static async #onSyncSpellDC() {
     if (!this.isEditable) return;
-    const castAttr = this.document.system?.attributes?.conjuracao;
-    if (!castAttr) return;
+    const castAttr = this.document.system?.attributes?.conjuracao ?? "";
     const updates = (this.document.itemTypes.magia ?? []).map((m) => ({
       _id: m.id,
       "system.resistencia.atributo": castAttr,

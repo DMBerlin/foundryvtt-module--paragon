@@ -53,6 +53,12 @@
   line-height: 1.1;
 }
 
+/* Minimum windowed dimensions so components never break on resize */
+.paragon-app:not(.minimized):not([data-display-mode="fullscreen"]) {
+  min-width: min(760px, 100vw);
+  min-height: min(560px, 100vh);
+}
+
 /* Fullscreen leaves exact room for Foundry's sidebar (measured dynamically) and respects minimize */
 .paragon-app[data-display-mode="fullscreen"]:not(.minimized) {
   position: fixed !important;
@@ -225,6 +231,8 @@
 .paragon-col-hero {
   border-right: 1px solid var(--pg-border-faint);
   background: rgba(14, 9, 8, 0.34);
+  container-type: inline-size;
+  container-name: paragon-hero;
 }
 
 .paragon-col-stage {
@@ -341,33 +349,57 @@
   display: block;
 }
 
-.paragon-portrait-vitals {
+/* Full-width PV & PM strip below Portrait + Attributes */
+.paragon-hero-vitals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.paragon-hero-vital {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 0.3rem 0.35rem;
-  background: rgba(12, 7, 6, 0.88);
-  border-top: 1px solid var(--pg-border-faint);
+  gap: 0.3rem;
+  padding: 0.4rem 0.5rem;
+  background: var(--pg-surface);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 6px;
 }
 
-.paragon-mini-vital {
-  display: grid;
-  grid-template-columns: 1rem 2.5rem 0.6rem 2.5rem;
+.paragon-hero-vital-row {
+  display: flex;
   align-items: center;
-  justify-items: center;
-  gap: 0.15rem;
-  font-size: 0.8rem;
-  line-height: 1;
+  justify-content: space-between;
+  gap: 0.3rem;
 }
 
-.paragon-mini-vital.is-pv i { color: #d95d4c; }
-.paragon-mini-vital.is-pm i { color: #5b9ad9; }
+.paragon-hero-vital-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  font-family: var(--pg-font-display);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--pg-accent);
+  white-space: nowrap;
+}
 
-.paragon-mini-vital input {
-  width: 100%;
+.paragon-hero-vital.is-pv .paragon-hero-vital-label i { color: #d95d4c; }
+.paragon-hero-vital.is-pm .paragon-hero-vital-label i { color: #5b9ad9; }
+.paragon-hero-vital.is-pv .paragon-bar-fill { background: var(--pg-pv-fill); }
+.paragon-hero-vital.is-pm .paragon-bar-fill { background: var(--pg-pm-fill); }
+
+.paragon-hero-vital-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.18rem;
+}
+
+.paragon-hero-vital-controls input {
+  width: 2.35rem;
   height: 1.45rem;
   text-align: center;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(0, 0, 0, 0.36);
   border: 1px solid var(--pg-border-faint);
   border-radius: 3px;
   color: var(--pg-text-primary);
@@ -376,14 +408,20 @@
   padding: 0 2px;
 }
 
+.paragon-vital-sep {
+  color: var(--pg-text-dim);
+  font-size: 0.78rem;
+}
+
 .paragon-vital-max {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 100%;
+  min-width: 1.7rem;
   height: 1.45rem;
   color: var(--pg-text-muted);
   font-weight: 600;
+  font-size: 0.8rem;
 }
 
 .paragon-vertical-abilities {
@@ -1806,6 +1844,70 @@
   color: #9e9183;
 }
 
+/* Combat Conditions Grid */
+.paragon-conditions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 0.35rem;
+}
+
+.paragon-condition-pill {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.4rem;
+  padding: 0.28rem 0.48rem;
+  background: rgba(0, 0, 0, 0.26);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 5px;
+  color: var(--pg-text-muted);
+  font-size: 0.76rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.paragon-condition-pill:hover {
+  border-color: var(--pg-border-strong);
+  color: var(--pg-text-primary);
+  background: var(--pg-surface-hover);
+}
+
+.paragon-condition-pill.is-active {
+  border-color: var(--pg-accent);
+  background: rgba(125, 33, 32, 0.45);
+  color: var(--pg-accent-bright);
+  box-shadow: inset 0 0 0 1px rgba(243, 215, 150, 0.22);
+}
+
+.paragon-condition-pill.is-suppressed {
+  opacity: 0.5;
+  border-style: dashed;
+}
+
+.paragon-condition-pill.is-external {
+  border-style: dotted;
+  cursor: default;
+}
+
+.paragon-condition-pill.is-external:disabled {
+  opacity: 0.92;
+}
+
+.paragon-condition-pill img {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  object-fit: cover;
+  border-radius: 3px;
+  border: none;
+}
+
+.paragon-condition-pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* M3: Skills, Powers & Grimoire Layouts */
 .paragon-m3-layout {
   padding: 0.9rem 1.2rem;
@@ -1821,24 +1923,24 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.55rem;
-  padding: 0.55rem 0.75rem;
+  gap: 0.5rem;
+  padding: 0.5rem 0.7rem;
   background: var(--pg-surface);
   border: 1px solid var(--pg-border-faint);
   border-radius: 7px;
+  min-width: 0;
 }
 
 .paragon-search-box {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  padding: 0.25rem 0.55rem;
+  padding: 0.22rem 0.55rem;
   background: rgba(0, 0, 0, 0.34);
   border: 1px solid var(--pg-border-faint);
   border-radius: 5px;
-  min-width: 185px;
-  flex: 1 1 190px;
-  max-width: 280px;
+  min-width: 140px;
+  flex: 1 1 180px;
 }
 
 .paragon-search-box i {
@@ -1860,37 +1962,78 @@
   box-shadow: none;
 }
 
-.paragon-filter-chips {
+.paragon-toolbar-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.3rem;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.28rem;
+  margin-left: auto;
 }
 
-.paragon-chip-toggle {
-  padding: 0.28rem 0.65rem;
-  border-radius: 999px;
+.paragon-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.32rem;
+  height: 1.85rem;
+  padding: 0 0.62rem;
+  border-radius: 5px;
   border: 1px solid var(--pg-border-faint);
-  background: rgba(0, 0, 0, 0.26);
+  background: rgba(0, 0, 0, 0.28);
   color: var(--pg-text-muted);
   font-size: 0.76rem;
   cursor: pointer;
+  white-space: nowrap;
 }
 
-.paragon-chip-toggle:hover {
+.paragon-toolbar-btn:hover {
   color: var(--pg-text-primary);
   border-color: var(--pg-border);
+  background: var(--pg-surface-hover);
 }
 
-.paragon-chip-toggle.is-active {
-  color: var(--pg-accent-bright);
-  border-color: var(--pg-accent);
-  background: rgba(243, 215, 150, 0.14);
+.paragon-toolbar-btn.is-accent {
+  border-color: var(--pg-border);
+  color: var(--pg-accent);
 }
 
-.paragon-small-btn.is-active {
-  border-color: var(--pg-accent);
+.paragon-toolbar-btn.is-active {
   color: var(--pg-accent-bright);
-  background: rgba(243, 215, 150, 0.14);
+  border-color: var(--pg-accent);
+  background: rgba(243, 215, 150, 0.16);
+}
+
+/* Grimoire 2-Group Header: Search+Filters left, Defense-style CD card right */
+.paragon-spells-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 0.65rem;
+}
+
+.paragon-dc-card {
+  min-width: 118px;
+}
+
+.paragon-dc-sync-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.35rem;
+  padding: 0;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 3px;
+  color: var(--pg-accent);
+  font-size: 0.7rem;
+  cursor: pointer;
+}
+
+.paragon-dc-sync-btn:hover {
+  border-color: var(--pg-accent);
+  background: var(--pg-surface-hover);
 }
 
 /* Skills 2-Column Grid */
@@ -1967,19 +2110,24 @@
   text-align: center;
 }
 
-.paragon-skill-atr-select {
-  height: 1.45rem;
-  font-size: 0.72rem;
+.paragon-shell .paragon-skill-atr-select {
+  width: 3.8rem;
+  flex: 0 0 3.8rem;
+  min-width: 0;
+  height: 1.5rem;
+  font-size: 0.74rem;
   background: rgba(0, 0, 0, 0.4);
   color: var(--pg-text-prose);
   border: 1px solid var(--pg-border-faint);
   border-radius: 4px;
-  padding: 0 0.2rem;
+  padding: 0 0.25rem;
 }
 
-.paragon-skill-outros {
-  width: 2.5rem;
-  height: 1.45rem;
+.paragon-shell .paragon-skill-outros {
+  width: 2.6rem;
+  flex: 0 0 2.6rem;
+  min-width: 0;
+  height: 1.5rem;
   text-align: center;
   background: rgba(0, 0, 0, 0.4);
   border: 1px solid var(--pg-border-faint);
@@ -2040,29 +2188,11 @@
   font-size: 0.8rem;
 }
 
-/* Grimoire DC Bar & Prepared Toggle */
-.paragon-spell-dc-bar {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
+.paragon-skills-empty {
+  grid-column: 1 / -1;
 }
 
-.paragon-spell-dc-bar strong {
-  font-family: var(--pg-font-display);
-  color: var(--pg-accent);
-}
-
-.paragon-spell-dc-bar select {
-  height: 1.75rem;
-  padding: 0 0.35rem;
-  background: rgba(0, 0, 0, 0.38);
-  border: 1px solid var(--pg-border);
-  border-radius: 4px;
-  color: var(--pg-text-primary);
-  font-size: 0.78rem;
-}
-
+/* Prepared Spell Toggle */
 .paragon-spell-prep {
   width: 1.75rem;
   height: 1.75rem;
@@ -2083,6 +2213,12 @@
   text-shadow: 0 0 8px var(--pg-accent-glow);
 }
 
+@container paragon-hero (max-width: 340px) {
+  .paragon-hero-vitals {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Container query reacts to the sheet window width, not the browser viewport */
 @container paragon-content (max-width: 960px) {
   .paragon-wotr-grid {
@@ -2097,6 +2233,10 @@
   }
 
   .paragon-skills-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .paragon-spells-header {
     grid-template-columns: 1fr;
   }
 }

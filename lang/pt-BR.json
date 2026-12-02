@@ -130,6 +130,9 @@
       "NoWeapons": "Nenhuma arma no inventário. Arraste armas dos compêndios para esta ficha.",
       "Equipped": "Equipada",
       "Effects": "Efeitos Ativos",
+      "Conditions": "Condições",
+      "ConditionSuppressed": "Suprimida por imunidade ou condição superior",
+      "ConditionExternal": "Aplicada por item, magia ou outra condição (gerencie em Efeitos Ativos)",
       "NoEffects": "Nenhum efeito ativo no personagem.",
       "AddEffect": "Novo Efeito",
       "FromItem": "Item"
@@ -165,7 +168,7 @@
       "AllCircles": "Todos",
       "Circle": "Círculo",
       "KeyAbility": "Atributo-Chave",
-      "SyncDC": "Sincronizar atributo nas magias",
+      "SyncDC": "Aplicar atributo-chave em todas as magias",
       "AddSpell": "Nova Magia",
       "NewSpell": "Nova Magia",
       "Prepared": "Preparada",
