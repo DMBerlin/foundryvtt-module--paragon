@@ -1913,14 +1913,14 @@
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.78), inset 0 0 0 1px rgba(232, 220, 200, 0.08);
   color: #efe6d8;
   font-family: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
-  padding: 0.25rem;
+  padding: 0;
   min-width: 170px;
 }
 
 #context-menu.paragon-context-menu menu.context-items,
 #context-menu.paragon-context-menu ol.context-items {
   margin: 0;
-  padding: 0;
+  padding: 0.25rem;
   display: flex;
   flex-direction: column;
   gap: 0.1rem;
@@ -1939,8 +1939,9 @@
   transition: background 120ms ease, color 120ms ease;
 }
 
-#context-menu.paragon-context-menu li.context-item i {
+#context-menu.paragon-context-menu li.context-item > i {
   width: 0.95rem;
+  margin-right: 0;
   text-align: center;
   color: #f3d796;
   font-size: 0.78rem;
