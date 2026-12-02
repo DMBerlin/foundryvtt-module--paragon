@@ -343,6 +343,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       deleteItem: ParagonCharacterSheet.#onDeleteItem,
       createItem: ParagonCharacterSheet.#onCreateItem,
       openRace: ParagonCharacterSheet.#onOpenRace,
+      openTraitSelector: ParagonCharacterSheet.#onOpenTraitSelector,
+      executeHotbarSlot: ParagonCharacterSheet.#onExecuteHotbarSlot,
       adjustResource: ParagonCharacterSheet.#onAdjustResource,
       openRest: ParagonCharacterSheet.#onOpenRest,
       toggleEffect: ParagonCharacterSheet.#onToggleEffect,
@@ -720,20 +722,24 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
     const wornCount = (equippedArmor ? 1 : 0) + wornGear.length;
 
-    const consumables = (actor.itemTypes.consumivel ?? [])
-      .slice()
-      .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
-    const quickBelt = Array.from({ length: QUICK_BELT_SLOTS }, (_, idx) => {
-      const item = consumables[idx] || null;
+    // 10 Hotbar slots mapped directly to the user's active Foundry hotbar page (keys 1-9, 0)
+    const hotbarPage = ui.hotbar?.page || 1;
+    const rawHotbar = typeof game.user?.getHotbarMacros === "function"
+      ? game.user.getHotbarMacros(hotbarPage)
+      : [];
+    const hotbarSlots = Array.from({ length: 10 }, (_, idx) => {
+      const entry = rawHotbar[idx];
+      const slotNumber = entry?.slot ?? (hotbarPage - 1) * 10 + idx + 1;
+      const keyLabel = idx === 9 ? "0" : String(idx + 1);
+      const macro = entry?.macro || null;
       return {
-        index: idx + 1,
-        item: item
+        slot: slotNumber,
+        keyLabel,
+        macro: macro
           ? {
-              id: item.id,
-              name: item.name,
-              img: item.img,
-              qty: item.system?.qtd ?? 1,
-              tooltip: formatItemTooltip(item),
+              id: macro.id,
+              name: macro.name,
+              img: macro.img || "icons/svg/dice-target.svg",
             }
           : null,
       };
@@ -843,7 +849,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       wornCount,
       wornLimit,
       wornOverLimit: wornCount > wornLimit,
-      quickBelt,
+      hotbarSlots,
       inventoryFilters,
       inventoryView: this.#inventoryView,
       isGridView: this.#inventoryView === "grid",
@@ -853,6 +859,161 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       tabs,
       activeTab: this.#activeTab,
     };
+  }
+
+  /** Return Paper Doll slot keys eligible for a given item during drag-and-drop. */
+  #getEligibleSlotKeys(item) {
+    if (!item || !["arma", "equipamento"].includes(item.type)) return [];
+    const rawHandLimit = Math.floor(Number(this.document.system?.equipamentos?.limiteEmpunhado));
+    const handLimit = Number.isFinite(rawHandLimit) && rawHandLimit >= 1 ? rawHandLimit : 2;
+    const rawWornLimit = Math.floor(Number(this.document.system?.equipamentos?.limiteVestido));
+    const wornLimit = Number.isFinite(rawWornLimit) && rawWornLimit >= 1 ? rawWornLimit : DEFAULT_WORN_LIMIT;
+
+    const handKeys = ["mainHand"];
+    if (handLimit >= 2) handKeys.push("offHand");
+    for (let h = 3; h <= handLimit; h++) handKeys.push(`hand-${h}`);
+    const wornKeys = Array.from({ length: wornLimit }, (_, i) => `worn-${i + 1}`);
+
+    if (item.type === "arma") {
+      if (isTwoHandedWeapon(item)) return handLimit >= 2 ? ["mainHand"] : [];
+      return handKeys;
+    }
+    if (isArmorItem(item)) return ["armor"];
+    if (isShieldItem(item)) return handLimit >= 2 ? ["offHand", "mainHand", ...handKeys.slice(2)] : handKeys;
+    const slotType = item.system?.equipado2?.type;
+    if (slotType === "hand") return handKeys;
+    if (slotType === "both") return [...handKeys, ...wornKeys];
+    return wornKeys;
+  }
+
+  /** Equip an owned item directly into a specific Paper Doll slot key. */
+  async #equipItemIntoSlot(item, slotKey) {
+    if (!this.isEditable || !item || !this.#getEligibleSlotKeys(item).includes(slotKey)) return;
+    const actor = this.document;
+    const updates = [];
+
+    if (usesEquipmentSlots()) {
+      const allEquippable = actor.items.filter((i) => ["arma", "equipamento"].includes(i.type));
+      if (slotKey === "mainHand" || slotKey === "offHand" || slotKey.startsWith("hand-")) {
+        const twoHanded = isTwoHandedWeapon(item);
+        const targetSlot = twoHanded
+          ? 12.1
+          : slotKey === "mainHand"
+            ? 1.1
+            : slotKey === "offHand"
+              ? 2.1
+              : Number(slotKey.replace("hand-", "")) + 0.1;
+        const conflicts = twoHanded ? [1.1, 2.1, 12.1] : [targetSlot, 12.1];
+        for (const other of allEquippable) {
+          if (other.id !== item.id && conflicts.includes(other.system?.equipado2?.slot)) {
+            updates.push({
+              _id: other.id,
+              "system.equipado2.slot": 0,
+              "system.equipado": other.type === "arma" ? 0 : false,
+            });
+          }
+        }
+        updates.push({
+          _id: item.id,
+          "system.equipado2.slot": targetSlot,
+          "system.equipado": item.type === "arma" ? (twoHanded ? 2 : 1) : true,
+        });
+      } else if (slotKey === "armor") {
+        const allEquip = actor.itemTypes.equipamento ?? [];
+        for (const other of allEquip) {
+          if (other.id !== item.id && isArmorItem(other) && Number(other.system?.equipado2?.slot) > 0) {
+            updates.push({ _id: other.id, "system.equipado2.slot": 0, "system.equipado": false });
+          }
+        }
+        const rawWornLimit = Math.floor(Number(actor.system?.equipamentos?.limiteVestido));
+        const wornLimit = Number.isFinite(rawWornLimit) && rawWornLimit >= 1 ? rawWornLimit : DEFAULT_WORN_LIMIT;
+        const usedBody = new Set(
+          allEquip
+            .filter((i) => !updates.some((u) => u._id === i.id) && Number(i.system?.equipado2?.slot) > 0)
+            .filter((i) => Math.round(((Number(i.system.equipado2.slot) || 0) % 1) * 10) === 2)
+            .map((i) => Math.floor(i.system.equipado2.slot)),
+        );
+        let freeIdx = null;
+        for (let i = 1; i <= wornLimit; i++) {
+          if (!usedBody.has(i)) {
+            freeIdx = i;
+            break;
+          }
+        }
+        if (freeIdx === null) {
+          ui.notifications?.warn(game.i18n.format("PARAGON.Notifications.WornLimitReached", { limit: wornLimit }));
+          return;
+        }
+        updates.push({ _id: item.id, "system.equipado2.slot": freeIdx + 0.2, "system.equipado": true });
+      } else if (slotKey.startsWith("worn-")) {
+        const idx = Number(slotKey.replace("worn-", "")) || 1;
+        const targetSlot = idx + 0.2;
+        for (const other of allEquippable) {
+          if (other.id !== item.id && other.system?.equipado2?.slot === targetSlot) {
+            updates.push({ _id: other.id, "system.equipado2.slot": 0, "system.equipado": false });
+          }
+        }
+        updates.push({ _id: item.id, "system.equipado2.slot": targetSlot, "system.equipado": true });
+      }
+    } else if (item.type === "arma") {
+      updates.push({ _id: item.id, "system.equipado": isTwoHandedWeapon(item) ? 2 : 1 });
+    } else {
+      updates.push({ _id: item.id, "system.equipado": true });
+      const exclusive = ["leve", "pesada", "escudo"];
+      if (exclusive.includes(item.system?.tipo)) {
+        for (const other of actor.itemTypes.equipamento ?? []) {
+          if (other.id === item.id || !other.system?.equipado) continue;
+          const sameKind = other.system?.tipo === item.system?.tipo;
+          const bothArmor = isArmorItem(other) && isArmorItem(item);
+          if (sameKind || bothArmor) updates.push({ _id: other.id, "system.equipado": false });
+        }
+      }
+    }
+
+    if (updates.length) await actor.updateEmbeddedDocuments("Item", updates);
+  }
+
+  /** Assign a dropped Item or Macro to one of the 10 Foundry hotbar slots. */
+  async #assignDropToHotbarSlot(ev, slotNumber) {
+    let data = null;
+    try {
+      const raw = ev.dataTransfer?.getData("text/plain");
+      if (raw) data = JSON.parse(raw);
+    } catch {
+      data = null;
+    }
+
+    if (data?.type === "Macro" && data.uuid) {
+      const macro = await fromUuid(data.uuid);
+      if (macro) await game.user.assignHotbarMacro(macro, slotNumber);
+      return;
+    }
+
+    const draggedId = ev.dataTransfer?.getData("application/x-paragon-item-id");
+    let item = draggedId ? this.document.items.get(draggedId) : null;
+    if (!item && data?.type === "Item" && data.uuid) {
+      item = await fromUuid(data.uuid);
+    }
+    if (!item) return;
+
+    const command = `game.tormenta20.rollItemMacro(${JSON.stringify(item.name)});`;
+    let macro = game.macros.find((m) => m.name === item.name && m.command === command);
+    if (!macro) {
+      macro = await Macro.create({
+        name: item.name,
+        type: "script",
+        img: item.img,
+        command,
+        flags: { "tormenta20.itemMacro": true },
+      });
+    }
+    if (macro) await game.user.assignHotbarMacro(macro, slotNumber);
+  }
+
+  #clearSlotHighlights() {
+    this.element?.querySelectorAll(".paragon-doll-slot.is-drop-eligible, .paragon-doll-slot.is-drop-hover").forEach((el) => {
+      el.classList.remove("is-drop-eligible", "is-drop-hover");
+    });
   }
 
   async _onRender(context, options) {
@@ -866,12 +1027,70 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       window.addEventListener("resize", this.#resizeListener);
     }
 
+    // Right-click on any item opens its sheet
     this.element.querySelectorAll("[data-item-id]").forEach((el) => {
       el.addEventListener("contextmenu", (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
         const item = this.document.items.get(el.dataset.itemId);
         item?.sheet?.render(true);
+      });
+    });
+
+    // Drag start/end on draggable items highlights eligible Paper Doll slots
+    this.element.querySelectorAll(".draggable[data-item-id]").forEach((el) => {
+      el.addEventListener("dragstart", (ev) => {
+        const itemId = el.dataset.itemId;
+        const item = this.document.items.get(itemId);
+        if (!item) return;
+        ev.dataTransfer?.setData("application/x-paragon-item-id", itemId);
+        const eligible = new Set(this.#getEligibleSlotKeys(item));
+        this.element.querySelectorAll(".paragon-doll-slot[data-slot-key]").forEach((slotEl) => {
+          slotEl.classList.toggle("is-drop-eligible", eligible.has(slotEl.dataset.slotKey));
+        });
+      });
+      el.addEventListener("dragend", () => this.#clearSlotHighlights());
+    });
+
+    // Paper Doll slots accept item drops to equip directly into that slot
+    this.element.querySelectorAll(".paragon-doll-slot[data-slot-key]").forEach((slotEl) => {
+      slotEl.addEventListener("dragover", (ev) => {
+        if (!slotEl.classList.contains("is-drop-eligible")) return;
+        ev.preventDefault();
+        slotEl.classList.add("is-drop-hover");
+      });
+      slotEl.addEventListener("dragleave", () => {
+        slotEl.classList.remove("is-drop-hover");
+      });
+      slotEl.addEventListener("drop", async (ev) => {
+        if (!slotEl.classList.contains("is-drop-eligible")) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const itemId = ev.dataTransfer?.getData("application/x-paragon-item-id");
+        const item = itemId ? this.document.items.get(itemId) : null;
+        this.#clearSlotHighlights();
+        if (item) await this.#equipItemIntoSlot(item, slotEl.dataset.slotKey);
+      });
+    });
+
+    // 10 Hotbar slots: right-click clears, drop assigns Item/Macro to Foundry hotbar
+    this.element.querySelectorAll(".paragon-hotbar-slot[data-hotbar-slot]").forEach((slotEl) => {
+      const slotNum = Number(slotEl.dataset.hotbarSlot);
+      slotEl.addEventListener("contextmenu", async (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (slotNum) await game.user.assignHotbarMacro(null, slotNum);
+      });
+      slotEl.addEventListener("dragover", (ev) => {
+        ev.preventDefault();
+        slotEl.classList.add("is-drop-hover");
+      });
+      slotEl.addEventListener("dragleave", () => slotEl.classList.remove("is-drop-hover"));
+      slotEl.addEventListener("drop", async (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        slotEl.classList.remove("is-drop-hover");
+        if (slotNum) await this.#assignDropToHotbarSlot(ev, slotNum);
       });
     });
   }
@@ -1154,6 +1373,35 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
   static #onOpenRace() {
     this.document.itemTypes.race?.[0]?.sheet?.render(true);
+  }
+
+  /** Open T20's native TraitSelector modal for proficiencies, immunities, senses, and languages. */
+  static #onOpenTraitSelector(event, target) {
+    if (!this.isEditable) return;
+    const TraitSelector = globalThis.tormenta20?.applications?.TraitSelector;
+    const optionsKey = target.dataset.options;
+    const targetPath = target.dataset.target;
+    if (!TraitSelector || !optionsKey || !targetPath) return;
+    const choices = CONFIG.T20?.[optionsKey];
+    if (!choices) return;
+    new TraitSelector(this.document, {
+      name: targetPath,
+      id: optionsKey,
+      title: target.dataset.title || target.textContent?.trim() || optionsKey,
+      choices,
+    }).render(true);
+  }
+
+  /** Execute the macro bound to one of the 10 Foundry hotbar slots. */
+  static async #onExecuteHotbarSlot(event, target) {
+    const slotNum = Number(target.closest("[data-hotbar-slot]")?.dataset.hotbarSlot);
+    if (!slotNum) return;
+    const page = ui.hotbar?.page || 1;
+    const entries = typeof game.user?.getHotbarMacros === "function" ? game.user.getHotbarMacros(page) : [];
+    const entry = entries.find((e) => e.slot === slotNum);
+    if (entry?.macro && typeof entry.macro.execute === "function") {
+      await entry.macro.execute();
+    }
   }
 
   static async #onAdjustResource(event, target) {

@@ -226,26 +226,36 @@
                   </div>
                 </div>
               {{/if}}
-              {{#if traits.conditionImm.length}}
-                <div class="paragon-trait-row">
-                  <span class="paragon-trait-key">{{localize "PARAGON.Traits.ConditionImmunities"}}</span>
-                  <div class="paragon-trait-tags">
+              <div class="paragon-trait-row">
+                <button type="button" class="paragon-trait-key paragon-trait-btn" data-action="openTraitSelector" data-options="conditionTypes" data-target="system.tracos.ic" data-title="{{localize 'PARAGON.Traits.ConditionImmunities'}}">
+                  {{localize "PARAGON.Traits.ConditionImmunities"}}
+                </button>
+                <div class="paragon-trait-tags">
+                  {{#if traits.conditionImm.length}}
                     {{#each traits.conditionImm as |ic|}}<span class="paragon-trait-tag">{{ic}}</span>{{/each}}
-                  </div>
+                  {{else}}
+                    <span class="paragon-muted">—</span>
+                  {{/if}}
                 </div>
-              {{/if}}
-              {{#if traits.senses.length}}
-                <div class="paragon-trait-row">
-                  <span class="paragon-trait-key">{{localize "PARAGON.Traits.Senses"}}</span>
-                  <div class="paragon-trait-tags">
+              </div>
+              <div class="paragon-trait-row">
+                <button type="button" class="paragon-trait-key paragon-trait-btn" data-action="openTraitSelector" data-options="senses" data-target="system.attributes.sentidos" data-title="{{localize 'PARAGON.Traits.Senses'}}">
+                  {{localize "PARAGON.Traits.Senses"}}
+                </button>
+                <div class="paragon-trait-tags">
+                  {{#if traits.senses.length}}
                     {{#each traits.senses as |s|}}<span class="paragon-trait-tag">{{s}}</span>{{/each}}
-                  </div>
+                  {{else}}
+                    <span class="paragon-muted">—</span>
+                  {{/if}}
                 </div>
-              {{/if}}
+              </div>
 
               <h4 class="paragon-traits-subtitle">{{localize "PARAGON.Traits.Proficiencies"}}</h4>
               <div class="paragon-trait-row">
-                <span class="paragon-trait-key">{{localize "PARAGON.Traits.Weapons"}}</span>
+                <button type="button" class="paragon-trait-key paragon-trait-btn" data-action="openTraitSelector" data-options="profArmas" data-target="system.tracos.profArmas" data-title="{{localize 'PARAGON.Traits.Weapons'}}">
+                  {{localize "PARAGON.Traits.Weapons"}}
+                </button>
                 <div class="paragon-trait-tags">
                   {{#if traits.profWeapons.length}}
                     {{#each traits.profWeapons as |w|}}<span class="paragon-trait-tag">{{w}}</span>{{/each}}
@@ -255,7 +265,9 @@
                 </div>
               </div>
               <div class="paragon-trait-row">
-                <span class="paragon-trait-key">{{localize "PARAGON.Traits.Armors"}}</span>
+                <button type="button" class="paragon-trait-key paragon-trait-btn" data-action="openTraitSelector" data-options="profArmaduras" data-target="system.tracos.profArmaduras" data-title="{{localize 'PARAGON.Traits.Armors'}}">
+                  {{localize "PARAGON.Traits.Armors"}}
+                </button>
                 <div class="paragon-trait-tags">
                   {{#if traits.profArmors.length}}
                     {{#each traits.profArmors as |a|}}<span class="paragon-trait-tag">{{a}}</span>{{/each}}
@@ -264,14 +276,18 @@
                   {{/if}}
                 </div>
               </div>
-              {{#if traits.languages.length}}
-                <div class="paragon-trait-row">
-                  <span class="paragon-trait-key">{{localize "PARAGON.Traits.Languages"}}</span>
-                  <div class="paragon-trait-tags">
+              <div class="paragon-trait-row">
+                <button type="button" class="paragon-trait-key paragon-trait-btn" data-action="openTraitSelector" data-options="idiomas" data-target="system.tracos.idiomas" data-title="{{localize 'PARAGON.Traits.Languages'}}">
+                  {{localize "PARAGON.Traits.Languages"}}
+                </button>
+                <div class="paragon-trait-tags">
+                  {{#if traits.languages.length}}
                     {{#each traits.languages as |l|}}<span class="paragon-trait-tag">{{l}}</span>{{/each}}
-                  </div>
+                  {{else}}
+                    <span class="paragon-muted">—</span>
+                  {{/if}}
                 </div>
-              {{/if}}
+              </div>
             </div>
           </div>
         </section>
@@ -289,7 +305,7 @@
             {{!-- Left Slots: Main Hand, Off Hand, Armor --}}
             <div class="paragon-slot-col">
               {{#each leftSlots as |slot|}}
-                <div class="paragon-doll-slot {{#if slot.item}}is-filled{{/if}} {{#if slot.mirrored}}is-mirrored{{/if}}">
+                <div class="paragon-doll-slot {{#if slot.item}}is-filled{{/if}} {{#if slot.mirrored}}is-mirrored{{/if}}" data-slot-key="{{slot.slotKey}}">
                   {{#if slot.item}}
                     <button type="button" class="paragon-slot-btn draggable" draggable="true" data-item-id="{{slot.item.id}}" data-action="toggleEquip" title="{{slot.item.tooltip}}">
                       <img src="{{slot.item.img}}" alt="{{slot.item.name}}" />
@@ -342,7 +358,7 @@
             {{!-- Right Slots: Worn Items (dynamic limit from T20) --}}
             <div class="paragon-slot-col">
               {{#each rightSlots as |slot|}}
-                <div class="paragon-doll-slot {{#if slot.item}}is-filled{{/if}}">
+                <div class="paragon-doll-slot {{#if slot.item}}is-filled{{/if}}" data-slot-key="{{slot.slotKey}}">
                   {{#if slot.item}}
                     <button type="button" class="paragon-slot-btn draggable" draggable="true" data-item-id="{{slot.item.id}}" data-action="toggleEquip" title="{{slot.item.tooltip}}">
                       <img src="{{slot.item.img}}" alt="{{slot.item.name}}" />
@@ -358,21 +374,21 @@
             </div>
           </div>
 
-          {{!-- Quick Belt (5 Consumable Slots) --}}
-          <div class="paragon-quickbelt">
-            {{#each quickBelt as |slot|}}
-              <div class="paragon-belt-slot {{#if slot.item}}is-filled{{/if}}">
-                {{#if slot.item}}
-                  <button type="button" class="paragon-slot-btn draggable" draggable="true" data-item-id="{{slot.item.id}}" data-action="rollItem" title="{{slot.item.tooltip}}">
-                    <img src="{{slot.item.img}}" alt="{{slot.item.name}}" />
-                    <span class="paragon-qty-badge">{{slot.item.qty}}</span>
-                  </button>
-                {{else}}
-                  <div class="paragon-slot-empty" title="{{localize 'PARAGON.PaperDoll.QuickBelt'}}">
-                    <i class="fa-solid fa-flask"></i>
-                  </div>
+          {{!-- 10 Hotbar Slots Mapped Directly to Foundry Hotbar (Keys 1-9, 0) --}}
+          <div class="paragon-hotbar-grid" aria-label="{{localize 'PARAGON.PaperDoll.QuickBelt'}}">
+            {{#each hotbarSlots as |slot|}}
+              <button
+                type="button"
+                class="paragon-hotbar-slot {{#if slot.macro}}is-filled{{else}}is-empty{{/if}}"
+                data-hotbar-slot="{{slot.slot}}"
+                data-action="executeHotbarSlot"
+                title="{{#if slot.macro}}[{{slot.keyLabel}}] {{slot.macro.name}}{{else}}[{{slot.keyLabel}}] {{localize 'PARAGON.PaperDoll.QuickBelt'}}{{/if}}"
+              >
+                <span class="paragon-hotkey-badge">{{slot.keyLabel}}</span>
+                {{#if slot.macro}}
+                  <img src="{{slot.macro.img}}" alt="{{slot.macro.name}}" />
                 {{/if}}
-              </div>
+              </button>
             {{/each}}
           </div>
 
