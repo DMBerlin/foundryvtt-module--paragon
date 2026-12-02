@@ -131,16 +131,19 @@
                 </div>
               {{/each}}
 
-              <div class="paragon-classes-bar">
+              <div class="paragon-classes-list">
                 {{#if classesSummary.length}}
                   {{#each classesSummary as |cls|}}
-                    <button type="button" class="paragon-class-pill" data-action="editItem" data-item-id="{{cls.id}}">
+                    <button type="button" class="paragon-class-row {{#if (and ../isMulticlass cls.initial)}}is-initial{{/if}}" data-action="editItem" data-item-id="{{cls.id}}">
                       <span class="paragon-class-lvl">{{cls.level}}</span>
-                      <span>{{cls.name}}</span>
+                      <span class="paragon-class-name">{{cls.name}}</span>
+                      {{#if (and ../isMulticlass cls.initial)}}
+                        <i class="fa-solid fa-star paragon-class-initial" title="{{localize 'T20.ClassInitial'}}"></i>
+                      {{/if}}
                     </button>
                   {{/each}}
                 {{else}}
-                  <span class="paragon-muted">{{localize "PARAGON.Header.NoClass"}}</span>
+                  <div class="paragon-class-empty">{{localize "PARAGON.Header.NoClass"}}</div>
                 {{/if}}
               </div>
             </div>

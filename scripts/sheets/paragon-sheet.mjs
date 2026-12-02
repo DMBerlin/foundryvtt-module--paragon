@@ -815,11 +815,15 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       .sort((a, b) => Number(a.disabled) - Number(b.disabled) || a.name.localeCompare(b.name, "pt-BR"));
 
     const raceItem = actor.itemTypes.race?.[0] || null;
-    const classesSummary = (actor.itemTypes.classe ?? []).map((cls) => ({
-      id: cls.id,
-      name: cls.name,
-      level: cls.system?.niveis ?? 1,
-    }));
+    const classesSummary = (actor.itemTypes.classe ?? [])
+      .map((cls) => ({
+        id: cls.id,
+        name: cls.name,
+        level: cls.system?.niveis ?? 1,
+        initial: Boolean(cls.system?.inicial),
+      }))
+      .sort((a, b) => Number(b.initial) - Number(a.initial) || b.level - a.level);
+    const isMulticlass = classesSummary.length > 1;
 
     const counts = {
       inventory: allInventory.length,
@@ -853,6 +857,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       hasCustomArt: Boolean(customArt),
       race: raceItem ? { id: raceItem.id, name: raceItem.name } : null,
       classesSummary,
+      isMulticlass,
       level: system.attributes?.nivel?.value ?? 1,
       pv: { ...pv, pct: clampPct(pv.value, pv.max) },
       pm: { ...pm, pct: clampPct(pm.value, pm.max) },

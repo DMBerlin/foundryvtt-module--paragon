@@ -446,42 +446,73 @@
   background: rgba(243, 215, 150, 0.2);
 }
 
-.paragon-classes-bar {
+.paragon-classes-list {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.3rem;
-  margin-top: 0.3rem;
+  flex-direction: column;
+  gap: 0.22rem;
+  margin-top: 0.28rem;
+  padding-top: 0.32rem;
+  border-top: 1px solid var(--pg-border-faint);
 }
 
-.paragon-class-pill {
-  display: inline-flex;
+.paragon-class-row {
+  display: flex;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.2rem 0.5rem;
+  justify-content: flex-start;
+  gap: 0.45rem;
+  width: 100%;
+  padding: 0.24rem 0.4rem;
   background: var(--pg-surface);
-  border: 1px solid var(--pg-border);
-  border-radius: 999px;
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 4px;
   color: var(--pg-text-primary);
-  font-size: 0.76rem;
+  font-size: 0.82rem;
+  text-align: left;
   cursor: pointer;
 }
 
-.paragon-class-pill:hover {
+.paragon-class-row:hover {
   border-color: var(--pg-accent);
-  color: var(--pg-accent);
+  background: var(--pg-surface-hover);
+  color: var(--pg-accent-bright);
 }
 
 .paragon-class-lvl {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.2rem;
-  height: 1.2rem;
+  width: 1.4rem;
+  height: 1.4rem;
+  flex: 0 0 1.4rem;
   border-radius: 50%;
-  background: rgba(243, 215, 150, 0.16);
+  border: 1px solid var(--pg-border-strong);
+  background: rgba(243, 215, 150, 0.12);
   color: var(--pg-accent);
+  font-family: var(--pg-font-display);
   font-weight: 700;
-  font-size: 0.7rem;
+  font-size: 0.74rem;
+}
+
+.paragon-class-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.paragon-class-initial {
+  margin-left: auto;
+  font-size: 0.65rem;
+  color: var(--pg-accent);
+  opacity: 0.8;
+}
+
+.paragon-class-empty {
+  padding: 0.24rem 0.4rem;
+  font-size: 0.78rem;
+  color: var(--pg-text-muted);
 }
 
 /* Editorial Section Blocks (Attack, Defense & Saves) */
