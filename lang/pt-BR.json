@@ -172,6 +172,7 @@
       "AddSpell": "Nova Magia",
       "NewSpell": "Nova Magia",
       "Prepared": "Preparada",
+      "PreparedOnly": "Preparadas",
       "Empty": "Nenhuma magia neste grimório. Arraste magias dos compêndios para esta ficha."
     },
     "Biography": {

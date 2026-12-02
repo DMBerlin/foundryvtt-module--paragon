@@ -962,6 +962,17 @@
                   data-circle="{{cf.key}}"
                 >{{cf.label}}</button>
               {{/each}}
+              {{#if isPreparationCaster}}
+                <button
+                  type="button"
+                  class="paragon-toolbar-btn is-accent {{#if spellsPreparedOnly}}is-active{{/if}}"
+                  data-action="toggleSpellsPreparedFilter"
+                  title="{{localize 'PARAGON.Spells.PreparedOnly'}}"
+                >
+                  <i class="fa-solid fa-sun"></i>
+                  <span>{{localize "PARAGON.Spells.PreparedOnly"}}</span>
+                </button>
+              {{/if}}
             </div>
           </div>
 
@@ -1098,26 +1109,14 @@
             </div>
           </div>
           <div class="paragon-bio-fields">
-            <label class="paragon-bio-field">
+            <div class="paragon-bio-field">
               <span>{{localize "PARAGON.Header.Origin"}}</span>
-              <input
-                type="text"
-                name="system.detalhes.origem"
-                value="{{system.detalhes.origem}}"
-                placeholder="{{localize 'PARAGON.Header.Origin'}}"
-                {{disabled (not editable)}}
-              />
-            </label>
-            <label class="paragon-bio-field">
+              <strong class="paragon-bio-field-value">{{#if system.detalhes.origem}}{{system.detalhes.origem}}{{else}}—{{/if}}</strong>
+            </div>
+            <div class="paragon-bio-field">
               <span>{{localize "PARAGON.Header.Deity"}}</span>
-              <input
-                type="text"
-                name="system.detalhes.divindade"
-                value="{{system.detalhes.divindade}}"
-                placeholder="{{localize 'PARAGON.Header.Deity'}}"
-                {{disabled (not editable)}}
-              />
-            </label>
+              <strong class="paragon-bio-field-value">{{#if system.detalhes.divindade}}{{system.detalhes.divindade}}{{else}}—{{/if}}</strong>
+            </div>
           </div>
         </div>
 

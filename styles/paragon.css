@@ -2344,24 +2344,25 @@
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
+  min-width: 7.5rem;
+  padding: 0.3rem 0.6rem;
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 5px;
 }
 
 .paragon-bio-field span {
-  font-size: 0.66rem;
+  font-size: 0.64rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--pg-text-muted);
 }
 
-.paragon-bio-field input {
-  width: 10.5rem;
-  height: 1.7rem;
-  padding: 0 0.45rem;
-  background: rgba(0, 0, 0, 0.34);
-  border: 1px solid var(--pg-border-faint);
-  border-radius: 4px;
-  color: var(--pg-text-primary);
-  font-size: 0.82rem;
+.paragon-bio-field-value {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--pg-text-prose);
+  line-height: 1.25;
 }
 
 .paragon-bio-columns {
@@ -2476,10 +2477,29 @@
 }
 
 .paragon-prosemirror button.toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  min-width: 1.85rem;
+  min-height: 1.85rem;
+  padding: 0;
+  top: 0.4rem;
+  right: 0.4rem;
   color: var(--pg-accent);
-  background: rgba(14, 9, 8, 0.78);
+  background: rgba(14, 9, 8, 0.82);
   border: 1px solid var(--pg-border);
-  border-radius: 4px;
+  border-radius: 5px;
+  font-size: 0.85rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.paragon-prosemirror button.toggle i,
+.paragon-prosemirror button.toggle::before {
+  margin: 0;
+  line-height: 1;
 }
 
 .paragon-prosemirror button.toggle:hover {

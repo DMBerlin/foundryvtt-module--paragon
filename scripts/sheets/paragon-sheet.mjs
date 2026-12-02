@@ -364,6 +364,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #skillsEditMode = false;
   #powersCategory = "all";
   #spellsCircle = "all";
+  #spellsPreparedOnly = false;
   #activeBioNote = "diario1";
   #searchTerms = { skills: "", powers: "", spells: "" };
   #windowedPosition = null;
@@ -444,6 +445,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       setPowersCategory: ParagonCharacterSheet.#onSetPowersCategory,
       createPower: ParagonCharacterSheet.#onCreatePower,
       setSpellsCircle: ParagonCharacterSheet.#onSetSpellsCircle,
+      toggleSpellsPreparedFilter: ParagonCharacterSheet.#onToggleSpellsPreparedFilter,
       createSpell: ParagonCharacterSheet.#onCreateSpell,
       toggleSpellPrepared: ParagonCharacterSheet.#onToggleSpellPrepared,
       syncSpellDC: ParagonCharacterSheet.#onSyncSpellDC,
@@ -1168,6 +1170,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const rawSpells = actor.itemTypes.magia ?? [];
     const isPreparationCaster = Boolean(actor.getFlag("tormenta20", "mago"))
       || rawSpells.some((item) => Boolean(item.system?.preparada));
+    if (!isPreparationCaster) this.#spellsPreparedOnly = false;
     const allSpells = rawSpells.map((item) => {
       const circle = Math.max(1, Math.min(5, Number(item.system?.circulo) || 1));
       const schoolKey = item.system?.escola;
@@ -1201,7 +1204,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       .filter((c) => this.#spellsCircle === "all" || this.#spellsCircle === String(c))
       .map((c) => {
         const items = allSpells
-          .filter((s) => s.circle === c)
+          .filter((s) => s.circle === c && (!this.#spellsPreparedOnly || s.prepared))
           .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
         return {
           circle: c,
@@ -1346,6 +1349,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       spellCircleFilters,
       spellGroups,
       spellsSearch: this.#searchTerms.spells,
+      isPreparationCaster,
+      spellsPreparedOnly: this.#spellsPreparedOnly,
       biography,
       castAbilityKey: castAttrKey || "",
       baseSpellDC: baseDC,
@@ -2432,6 +2437,11 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const circle = target.dataset.circle;
     if (!circle || circle === this.#spellsCircle) return;
     this.#spellsCircle = circle;
+    this.render();
+  }
+
+  static #onToggleSpellsPreparedFilter() {
+    this.#spellsPreparedOnly = !this.#spellsPreparedOnly;
     this.render();
   }
 
