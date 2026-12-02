@@ -1,0 +1,44 @@
+{
+  "id": "paragon",
+  "title": "Paragon",
+  "description": "Ficha alternativa de personagem para Tormenta20 (Foundry VTT v14), inspirada em CRPGs como Pathfinder: Wrath of the Righteous, com tema Clay & Ember e modo janela/fullscreen por jogador.",
+  "version": "0.1.0",
+  "authors": [
+    {
+      "name": "Daniel Berlin",
+      "url": "https://github.com/DMBerlin"
+    }
+  ],
+  "url": "https://github.com/DMBerlin/foundryvtt-module--paragon",
+  "bugs": "https://github.com/DMBerlin/foundryvtt-module--paragon/issues",
+  "readme": "https://github.com/DMBerlin/foundryvtt-module--paragon/blob/main/README.md",
+  "compatibility": {
+    "minimum": "14",
+    "verified": "14.370"
+  },
+  "relationships": {
+    "systems": [
+      {
+        "id": "tormenta20",
+        "type": "system",
+        "compatibility": {
+          "minimum": "1.6.6",
+          "verified": "1.6.7"
+        }
+      }
+    ]
+  },
+  "esmodules": [
+    "scripts/paragon.mjs"
+  ],
+  "styles": [
+    "styles/paragon.css"
+  ],
+  "languages": [
+    {
+      "lang": "pt-BR",
+      "name": "Português (Brasil)",
+      "path": "lang/pt-BR.json"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+<section class="paragon-shell">
+  <header class="paragon-header">
+    <h1 class="paragon-title">{{actor.name}}</h1>
+    <div class="paragon-vitals">
+      <span>PV {{system.attributes.pv.value}} / {{system.attributes.pv.max}}</span>
+      &middot;
+      <span>PM {{system.attributes.pm.value}} / {{system.attributes.pm.max}}</span>
+      &middot;
+      <span>Defesa {{system.attributes.defesa.value}}</span>
+    </div>
+  </header>
+
+  <main class="paragon-body">
+    <aside class="paragon-stage">
+      <img src="{{fullBodyArt}}" alt="{{actor.name}}" />
+    </aside>
+
+    <div class="paragon-placeholder">
+      <p><strong>Paragon</strong> — esqueleto inicial (Foundry v14 + Tormenta20).</p>
+      <p>Modo atual: <code>{{displayMode}}</code></p>
+    </div>
+  </main>
+</section>

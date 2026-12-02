@@ -1,0 +1,16 @@
+{
+  "PARAGON": {
+    "SheetLabel": "Paragon — Ficha de Herói",
+    "Settings": {
+      "DisplayMode": {
+        "Name": "Modo de exibição da ficha",
+        "Hint": "Escolha se a ficha Paragon abre em janela (padrão) ou em tela cheia para este usuário.",
+        "Windowed": "Janela",
+        "Fullscreen": "Tela cheia"
+      }
+    },
+    "Actions": {
+      "ToggleFullscreen": "Alternar tela cheia"
+    }
+  }
+}

@@ -1,0 +1,107 @@
+/* Paragon — Clay & Ember theme tokens (aligned with Lorekeeper) */
+
+.paragon-app,
+.paragon-app[data-theme="clay-ember"] {
+  --pg-bg-top: #140e0c;
+  --pg-bg-mid: #1d1211;
+  --pg-bg-bottom: #4b1a18;
+  --pg-veil: rgba(0, 0, 0, 0.22);
+  --pg-veil-strong: rgba(0, 0, 0, 0.36);
+  --pg-border-faint: rgba(232, 220, 200, 0.12);
+  --pg-border: rgba(232, 220, 200, 0.24);
+  --pg-border-strong: rgba(232, 220, 200, 0.45);
+  --pg-text-primary: #efe6d8;
+  --pg-text-prose: #d8cfc2;
+  --pg-text-muted: #9e9183;
+  --pg-text-dim: #73675d;
+  --pg-accent: #f3d796;
+  --pg-icon-inactive: rgba(226, 216, 202, 0.62);
+  --pg-icon-active: #fce4a6;
+  --pg-danger: #c95240;
+  --pg-success: #92a67a;
+  --pg-font-display: "Cinzel", Georgia, "Times New Roman", serif;
+  --pg-font-prose: Georgia, "Times New Roman", serif;
+  --pg-font-body: "Signika", system-ui, -apple-system, sans-serif;
+
+  background: linear-gradient(180deg, var(--pg-bg-top) 0%, var(--pg-bg-mid) 52%, var(--pg-bg-bottom) 100%);
+  color: var(--pg-text-primary);
+  border: 1px solid var(--pg-border);
+  font-family: var(--pg-font-body);
+}
+
+.paragon-app[data-display-mode="fullscreen"] {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: none !important;
+  max-height: none !important;
+  border-radius: 0;
+  border: none;
+}
+
+.paragon-app .window-content {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.paragon-shell {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  height: 100%;
+  min-height: 0;
+}
+
+.paragon-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.25rem;
+  background: var(--pg-veil-strong);
+  border-bottom: 1px solid var(--pg-border);
+}
+
+.paragon-title {
+  margin: 0;
+  font-family: var(--pg-font-display);
+  font-size: 1.4rem;
+  color: var(--pg-accent);
+  letter-spacing: 0.04em;
+}
+
+.paragon-body {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) 1fr;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  min-height: 0;
+  overflow: auto;
+}
+
+.paragon-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.75rem;
+  background: var(--pg-veil);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 6px;
+}
+
+.paragon-stage img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border: none;
+}
+
+.paragon-placeholder {
+  padding: 1rem 1.25rem;
+  background: var(--pg-veil);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 6px;
+  color: var(--pg-text-prose);
+}
