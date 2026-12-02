@@ -906,9 +906,9 @@
   white-space: nowrap;
 }
 
-/* Virtual Grid Token Preview Stage (Read-only) */
+/* Virtual Grid Token Preview Stage (Read-only, snapped precisely to grid lines) */
 .paragon-arch-stage.paragon-token-stage {
-  --pg-grid-cell: 56px;
+  --pg-grid-cell: 84px;
   --pg-token-span: 1;
   --pg-token-scale: 1;
   position: relative;
@@ -926,14 +926,28 @@
   user-select: none;
 }
 
+.paragon-arch-stage.paragon-token-stage[data-grid-span="2"] {
+  --pg-grid-cell: 64px;
+}
+
+.paragon-arch-stage.paragon-token-stage[data-grid-span="3"] {
+  --pg-grid-cell: 52px;
+}
+
 .paragon-tactical-grid {
   position: absolute;
   inset: 0;
   background-image:
-    linear-gradient(to right, rgba(243, 215, 150, 0.1) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(243, 215, 150, 0.1) 1px, transparent 1px);
+    linear-gradient(to right, rgba(243, 215, 150, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(243, 215, 150, 0.14) 1px, transparent 1px);
   background-size: var(--pg-grid-cell) var(--pg-grid-cell);
-  background-position: calc(50% - var(--pg-grid-cell) / 2) calc(50% - var(--pg-grid-cell) / 2);
+  /* For odd spans (1x1, 3x3), 50% places the 0px gridline exactly at center - cell/2 */
+  background-position: 50% 50%;
+}
+
+/* For even spans (2x2), shift by +cell/2 so a gridline passes cleanly through exact center */
+.paragon-arch-stage.paragon-token-stage[data-grid-span="2"] .paragon-tactical-grid {
+  background-position: calc(50% + var(--pg-grid-cell) / 2) calc(50% + var(--pg-grid-cell) / 2);
 }
 
 .paragon-grid-vignette {
@@ -949,11 +963,12 @@
 
 .paragon-token-cell {
   position: absolute;
+  box-sizing: border-box;
   width: calc(var(--pg-grid-cell) * var(--pg-token-span));
   height: calc(var(--pg-grid-cell) * var(--pg-token-span));
-  border: 1px dashed rgba(243, 215, 150, 0.32);
-  background: rgba(243, 215, 150, 0.04);
-  box-shadow: 0 0 18px rgba(243, 215, 150, 0.08);
+  border: 1px solid rgba(243, 215, 150, 0.42);
+  background: rgba(243, 215, 150, 0.05);
+  box-shadow: 0 0 18px rgba(243, 215, 150, 0.1);
 }
 
 .paragon-token-preview {

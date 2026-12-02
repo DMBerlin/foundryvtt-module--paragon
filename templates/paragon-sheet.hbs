@@ -343,7 +343,11 @@
             </div>
 
             {{!-- Center Virtual Grid Token Preview (Read-only) --}}
-            <div class="paragon-arch-stage paragon-token-stage" style="--pg-token-span: {{tokenPreview.gridSpan}}; --pg-token-scale: {{tokenPreview.scale}};">
+            <div
+              class="paragon-arch-stage paragon-token-stage"
+              data-grid-span="{{tokenPreview.gridSpan}}"
+              style="--pg-token-span: {{tokenPreview.gridSpan}}; --pg-token-scale: {{tokenPreview.scale}};"
+            >
               <div class="paragon-tactical-grid" aria-hidden="true"></div>
               <div class="paragon-grid-vignette" aria-hidden="true"></div>
               <div class="paragon-token-cell" aria-hidden="true"></div>
