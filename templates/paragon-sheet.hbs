@@ -91,7 +91,7 @@
             <div class="paragon-vertical-abilities">
               {{#each abilities as |atr|}}
                 <div class="paragon-vability-row">
-                  <button type="button" class="paragon-vability-label" data-action="rollAbility" data-ability="{{atr.key}}">
+                  <button type="button" class="paragon-vability-label" data-action="rollAbility" data-ability="{{atr.key}}" title="{{atr.full}}">
                     <strong>{{atr.abbr}}</strong>
                     <small>{{atr.full}}</small>
                   </button>

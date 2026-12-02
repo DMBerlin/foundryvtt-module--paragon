@@ -362,6 +362,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
+  min-width: 0;
   padding: 0.4rem 0.5rem;
   background: var(--pg-surface);
   border: 1px solid var(--pg-border-faint);
@@ -430,13 +431,15 @@
   display: flex;
   flex-direction: column;
   gap: 0.22rem;
+  min-width: 0;
 }
 
 .paragon-vability-row {
   display: grid;
-  grid-template-columns: 1fr 2.25rem 2.35rem;
+  grid-template-columns: minmax(0, 1fr) 2.25rem 2.35rem;
   align-items: center;
   gap: 0.25rem;
+  min-width: 0;
   padding: 0.18rem 0.35rem;
   background: var(--pg-surface);
   border: 1px solid var(--pg-border-faint);
@@ -447,6 +450,8 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  min-width: 0;
+  overflow: hidden;
   background: transparent;
   border: none;
   padding: 0;
@@ -465,6 +470,10 @@
   font-size: 0.64rem;
   color: var(--pg-text-muted);
   text-transform: uppercase;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .paragon-vability-base {
@@ -1323,8 +1332,13 @@
   color: var(--pg-accent);
 }
 
+.paragon-coin:focus-within {
+  border-color: var(--pg-accent);
+  box-shadow: 0 0 0 1px var(--pg-accent-glow);
+}
+
 .paragon-coin input {
-  width: 3.1rem;
+  width: 3.6rem;
   height: 1.35rem;
   text-align: right;
   background: transparent;
@@ -1332,7 +1346,13 @@
   color: var(--pg-text-primary);
   font-weight: 600;
   font-size: 0.8rem;
-  padding: 0;
+  padding: 0 0.25rem;
+}
+
+.paragon-coin input:focus,
+.paragon-coin input:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 /* Combat Tab & Shared Panels */
@@ -2217,24 +2237,40 @@
 
 @container paragon-topbar (max-width: 1060px) {
   .paragon-tabs {
-    gap: 0.15rem;
+    gap: 0.12rem;
   }
 
   .paragon-tab {
-    padding: 0.55rem 0.62rem;
+    padding: 0.55rem 0.52rem;
     font-size: 0.76rem;
-    gap: 0.32rem;
+    letter-spacing: 0.03em;
+    gap: 0.3rem;
   }
 
   .paragon-top-btn {
     padding: 0.3rem 0.5rem;
     font-size: 0.74rem;
   }
+
+  .paragon-top-btn span {
+    display: none;
+  }
 }
 
-@container paragon-hero (max-width: 340px) {
+@container paragon-hero (max-width: 420px) {
   .paragon-hero-vitals {
     grid-template-columns: 1fr;
+  }
+}
+
+@container paragon-hero (max-width: 310px) {
+  .paragon-portrait-abilities {
+    grid-template-columns: minmax(96px, 38%) minmax(0, 1fr);
+    gap: 0.45rem;
+  }
+
+  .paragon-vability-label small {
+    display: none;
   }
 }
 
