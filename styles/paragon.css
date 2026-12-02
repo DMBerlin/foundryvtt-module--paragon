@@ -77,9 +77,14 @@
   cursor: default;
 }
 
+.paragon-shell :where(button):focus {
+  box-shadow: none;
+  outline: none;
+}
+
 .paragon-app :focus-visible {
   outline: 2px solid var(--pg-accent);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 
 .paragon-app .window-header {
@@ -145,6 +150,16 @@
   color: var(--pg-accent-bright);
   border-bottom-color: var(--pg-accent);
   background: linear-gradient(180deg, rgba(110, 34, 30, 0.28), rgba(243, 215, 150, 0.09));
+}
+
+.paragon-tab:focus {
+  box-shadow: none;
+  outline: none;
+}
+
+.paragon-tab:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--pg-accent);
 }
 
 .paragon-tab-count {
