@@ -7,6 +7,10 @@
         "Hint": "Escolha se a ficha Paragon abre em janela (padrão) ou em tela cheia para este usuário.",
         "Windowed": "Janela",
         "Fullscreen": "Tela cheia"
+      },
+      "HideEquippedInBackpack": {
+        "Name": "Ocultar itens equipados da Mochila",
+        "Hint": "Opção visual: oculta da Mochila itens que já estão visíveis em um slot de Equipamento (não altera carga nem o contador de itens)."
       }
     },
     "Keybindings": {
@@ -75,6 +79,12 @@
       "Proficiencies": "Proficiências",
       "Size": "Tamanho",
       "Resistances": "Resistências",
+      "ResistancesTitle": "Configurar Resistências a Dano",
+      "ResType": "Tipo",
+      "ResBase": "RD",
+      "ResException": "Exceção",
+      "ResImmune": "Imune",
+      "ResVulnerable": "Vuln.",
       "ConditionImmunities": "Imunidades",
       "Senses": "Sentidos",
       "Weapons": "Armas",
@@ -102,6 +112,7 @@
       "NewItem": "Novo Item",
       "AddItem": "Criar item",
       "Empty": "Nenhum item nesta categoria. Arraste itens dos compêndios para cá.",
+      "EmptyEquippedHidden": "Todos os itens desta categoria estão equipados no painel de Equipamento.",
       "Hint": "Clique: equipar/usar · Botão direito: opções",
       "TooltipQty": "Qtd",
       "TooltipSpaces": "Espaços",

@@ -430,6 +430,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       createItem: ParagonCharacterSheet.#onCreateItem,
       openRace: ParagonCharacterSheet.#onOpenRace,
       openTraitSelector: ParagonCharacterSheet.#onOpenTraitSelector,
+      openResistanceConfig: ParagonCharacterSheet.#onOpenResistanceConfig,
       openResourceConfig: ParagonCharacterSheet.#onOpenResourceConfig,
       clearHotbarSlot: ParagonCharacterSheet.#onClearHotbarSlot,
       adjustResource: ParagonCharacterSheet.#onAdjustResource,
@@ -955,6 +956,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
             name: item.name,
             img: item.img,
             type: item.type,
+            qty: item.system?.qtd ?? 1,
+            showQty: (Number(item.system?.qtd) || 1) > 1,
             tooltip: formatItemTooltip(item),
           }
         : null,
@@ -1024,8 +1027,19 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       .filter((i) => INVENTORY_ITEM_TYPES.includes(i.type))
       .sort((a, b) => Number(isItemEquipped(b)) - Number(isItemEquipped(a)) || a.name.localeCompare(b.name, "pt-BR"));
 
-    const filteredInventory = allInventory
-      .filter((i) => matchesInventoryFilter(i, this.#inventoryFilter))
+    // Cosmetic client setting: hide only items actually rendered in a Paper Doll slot (never changes load or tab count)
+    const hideEquippedInBackpack = Boolean(game.settings.get(MODULE_ID, SETTINGS.HIDE_EQUIPPED_IN_BACKPACK));
+    const dollItemIds = new Set(
+      [...leftSlots, ...rightSlots].map((s) => s.item?.id).filter(Boolean),
+    );
+    const matchingCategory = allInventory.filter((i) => matchesInventoryFilter(i, this.#inventoryFilter));
+    const hiddenEquippedCount = hideEquippedInBackpack
+      ? matchingCategory.filter((i) => dollItemIds.has(i.id)).length
+      : 0;
+
+    const filteredInventory = (hideEquippedInBackpack
+      ? matchingCategory.filter((i) => !dollItemIds.has(i.id))
+      : matchingCategory)
       .map((item) => ({
         id: item.id,
         name: item.name,
@@ -1359,6 +1373,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       inventoryView: this.#inventoryView,
       isGridView: this.#inventoryView === "grid",
       inventoryItems: filteredInventory,
+      hiddenEquippedCount,
       emptyCells,
       effects,
       conditions,
@@ -2453,6 +2468,104 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       title: target.dataset.title || target.textContent?.trim() || optionsKey,
       choices,
     }).render(true);
+  }
+
+  /** Native Foundry v14 DialogV2 editor for T20 damage resistances (RD, exception, immunity, vulnerability). */
+  static async #onOpenResistanceConfig() {
+    if (!this.isEditable) return;
+    const damageTypes = CONFIG.T20?.damageTypes ?? {};
+    const keys = Object.keys(damageTypes);
+    if (!keys.length) return;
+
+    const sourceRes = foundry.utils.getProperty(this.document._source, "system.tracos.resistencias") ?? {};
+    const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
+
+    const rowsHtml = keys
+      .map((k) => {
+        const label = game.i18n.localize(damageTypes[k] || k);
+        const cur = sourceRes[k] ?? {};
+        const base = Number(cur.base) || 0;
+        const exc = Number(cur.excecao) || 0;
+        const imu = cur.imunidade ? "checked" : "";
+        const vuln = cur.vulnerabilidade ? "checked" : "";
+        return `
+          <tr>
+            <td style="padding:3px 6px;font-weight:600;">${esc(label)}</td>
+            <td style="padding:3px 4px;text-align:center;">
+              <input type="number" name="res.${esc(k)}.base" value="${base}" min="0" style="width:3.4rem;text-align:center;" />
+            </td>
+            <td style="padding:3px 4px;text-align:center;">
+              <input type="number" name="res.${esc(k)}.excecao" value="${exc}" min="0" style="width:3.4rem;text-align:center;" />
+            </td>
+            <td style="padding:3px 4px;text-align:center;">
+              <input type="checkbox" name="res.${esc(k)}.imunidade" ${imu} />
+            </td>
+            <td style="padding:3px 4px;text-align:center;">
+              <input type="checkbox" name="res.${esc(k)}.vulnerabilidade" ${vuln} />
+            </td>
+          </tr>`;
+      })
+      .join("");
+
+    const content = `
+      <div style="max-height:420px;overflow-y:auto;">
+        <table style="width:100%;border-collapse:collapse;font-size:0.84rem;">
+          <thead>
+            <tr style="border-bottom:1px solid rgba(255,255,255,0.16);">
+              <th style="text-align:left;padding:4px 6px;">${esc(game.i18n.localize("PARAGON.Traits.ResType"))}</th>
+              <th style="text-align:center;padding:4px;">${esc(game.i18n.localize("PARAGON.Traits.ResBase"))}</th>
+              <th style="text-align:center;padding:4px;">${esc(game.i18n.localize("PARAGON.Traits.ResException"))}</th>
+              <th style="text-align:center;padding:4px;">${esc(game.i18n.localize("PARAGON.Traits.ResImmune"))}</th>
+              <th style="text-align:center;padding:4px;">${esc(game.i18n.localize("PARAGON.Traits.ResVulnerable"))}</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>`;
+
+    const DialogV2 = foundry.applications.api.DialogV2;
+    const updates = await DialogV2.wait({
+      window: { title: `${game.i18n.localize("PARAGON.Traits.ResistancesTitle")}: ${this.document.name}` },
+      position: { width: 460 },
+      content,
+      buttons: [
+        {
+          action: "save",
+          label: game.i18n.localize("PARAGON.Actions.Confirm"),
+          default: true,
+          callback: (event, button) => {
+            const form = button.form;
+            const out = {};
+            for (const k of keys) {
+              const baseEl = form.elements[`res.${k}.base`];
+              const excEl = form.elements[`res.${k}.excecao`];
+              const imuEl = form.elements[`res.${k}.imunidade`];
+              const vulnEl = form.elements[`res.${k}.vulnerabilidade`];
+              const nextBase = Math.max(0, Number(baseEl?.value) || 0);
+              const nextExc = Math.max(0, Number(excEl?.value) || 0);
+              const nextImu = Boolean(imuEl?.checked);
+              const nextVuln = Boolean(vulnEl?.checked);
+              const cur = sourceRes[k] ?? {};
+              if (nextBase !== (Number(cur.base) || 0)) out[`system.tracos.resistencias.${k}.base`] = nextBase;
+              if (nextExc !== (Number(cur.excecao) || 0)) out[`system.tracos.resistencias.${k}.excecao`] = nextExc;
+              if (nextImu !== Boolean(cur.imunidade)) out[`system.tracos.resistencias.${k}.imunidade`] = nextImu;
+              if (nextVuln !== Boolean(cur.vulnerabilidade)) out[`system.tracos.resistencias.${k}.vulnerabilidade`] = nextVuln;
+            }
+            return out;
+          },
+        },
+        {
+          action: "cancel",
+          label: game.i18n.localize("PARAGON.Actions.Cancel"),
+          callback: () => null,
+        },
+      ],
+      rejectClose: false,
+    });
+
+    if (updates && typeof updates === "object" && Object.keys(updates).length) {
+      await this.document.update(updates);
+    }
   }
 
   /** Open T20's native ResourceConfig modal (level/PV/PM attributes & manual toggle). */

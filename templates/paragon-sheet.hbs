@@ -262,14 +262,18 @@
                   {{#each traits.movements as |mv|}}<span class="paragon-trait-tag">{{mv}}</span>{{/each}}
                 </div>
               </div>
-              {{#if traits.damageRes.length}}
-                <div class="paragon-trait-row">
-                  <span class="paragon-trait-key">{{localize "PARAGON.Traits.Resistances"}}</span>
-                  <div class="paragon-trait-tags">
+              <div class="paragon-trait-row">
+                <button type="button" class="paragon-trait-key paragon-trait-btn" data-action="openResistanceConfig" {{disabled (not editable)}}>
+                  {{localize "PARAGON.Traits.Resistances"}}
+                </button>
+                <div class="paragon-trait-tags">
+                  {{#if traits.damageRes.length}}
                     {{#each traits.damageRes as |r|}}<span class="paragon-trait-tag">{{r}}</span>{{/each}}
-                  </div>
+                  {{else}}
+                    <span class="paragon-muted">—</span>
+                  {{/if}}
                 </div>
-              {{/if}}
+              </div>
               <div class="paragon-trait-row">
                 <button type="button" class="paragon-trait-key paragon-trait-btn" data-action="openTraitSelector" data-options="conditionTypes" data-target="system.tracos.ic" data-title="{{localize 'PARAGON.Traits.ConditionImmunities'}}">
                   {{localize "PARAGON.Traits.ConditionImmunities"}}
@@ -353,6 +357,9 @@
                   {{#if slot.item}}
                     <button type="button" class="paragon-slot-btn draggable" draggable="true" data-item-id="{{slot.item.id}}" data-paragon-tooltip="item" data-action="toggleEquip" aria-label="{{slot.item.name}}">
                       <img src="{{slot.item.img}}" alt="{{slot.item.name}}" />
+                      {{#if slot.item.showQty}}
+                        <span class="paragon-qty-badge">{{slot.item.qty}}</span>
+                      {{/if}}
                     </button>
                   {{else}}
                     <div class="paragon-slot-empty" title="{{slot.label}}">
@@ -386,6 +393,9 @@
                   {{#if slot.item}}
                     <button type="button" class="paragon-slot-btn draggable" draggable="true" data-item-id="{{slot.item.id}}" data-paragon-tooltip="item" data-action="toggleEquip" aria-label="{{slot.item.name}}">
                       <img src="{{slot.item.img}}" alt="{{slot.item.name}}" />
+                      {{#if slot.item.showQty}}
+                        <span class="paragon-qty-badge">{{slot.item.qty}}</span>
+                      {{/if}}
                     </button>
                   {{else}}
                     <div class="paragon-slot-empty" title="{{slot.label}}">
@@ -530,7 +540,13 @@
                   {{/each}}
                 </ul>
               {{else}}
-                <p class="paragon-empty-note">{{localize "PARAGON.Inventory.Empty"}}</p>
+                <p class="paragon-empty-note">
+                  {{#if hiddenEquippedCount}}
+                    {{localize "PARAGON.Inventory.EmptyEquippedHidden"}}
+                  {{else}}
+                    {{localize "PARAGON.Inventory.Empty"}}
+                  {{/if}}
+                </p>
               {{/if}}
             {{/if}}
           </div>

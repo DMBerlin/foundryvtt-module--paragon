@@ -48,6 +48,20 @@ Hooks.once("init", () => {
     onChange: (value) => syncOpenSheetsDisplayMode(value),
   });
 
+  game.settings.register(MODULE_ID, SETTINGS.HIDE_EQUIPPED_IN_BACKPACK, {
+    name: "PARAGON.Settings.HideEquippedInBackpack.Name",
+    hint: "PARAGON.Settings.HideEquippedInBackpack.Hint",
+    scope: "client",
+    config: true,
+    type: Boolean,
+    default: true,
+    onChange: () => {
+      for (const app of foundry.applications.instances.values()) {
+        if (app instanceof ParagonCharacterSheet) app.render();
+      }
+    },
+  });
+
   game.keybindings.register(MODULE_ID, "toggleSheet", {
     name: "PARAGON.Keybindings.ToggleSheet.Name",
     hint: "PARAGON.Keybindings.ToggleSheet.Hint",
