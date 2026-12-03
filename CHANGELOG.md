@@ -6,6 +6,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## Unreleased
 
+## v0.2.0 - 2026-12-03
+
+**Compatibilidade:** Foundry VTT (mínimo 14, verificado 14.370) · Tormenta20 (mínimo 1.6.6, verificado 1.6.7)
+
 ### Added
 
 - **Layout WotR v2 (Coluna do Herói persistente & navegação em 2 níveis):** barra principal reorganizada em `Inventário`, `Personagem` (com sub-abas `Resumo`, `Combate`, `Efeitos`, `Poderes` e `Grimório` compartilhando a Coluna do Herói persistente) e `Biografia` em largura total.
