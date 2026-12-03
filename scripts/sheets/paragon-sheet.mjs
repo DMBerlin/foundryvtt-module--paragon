@@ -1246,11 +1246,16 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       };
     });
 
+    // Cosmetic client setting: hide only items actually rendered in a Paper Doll slot (never changes load or tab count)
+    const hideEquippedInBackpack = Boolean(game.settings.get(MODULE_ID, SETTINGS.HIDE_EQUIPPED_IN_BACKPACK));
+    const effectiveInventorySort = hideEquippedInBackpack && this.#inventorySort === "equipped"
+      ? "name"
+      : this.#inventorySort;
     const compareInventory = (a, b) => {
-      if (this.#inventorySort === "name") {
+      if (effectiveInventorySort === "name") {
         return a.name.localeCompare(b.name, "pt-BR");
       }
-      if (this.#inventorySort === "spaces") {
+      if (effectiveInventorySort === "spaces") {
         return computeStackSpaces(b) - computeStackSpaces(a) || a.name.localeCompare(b.name, "pt-BR");
       }
       return Number(isItemEquipped(b)) - Number(isItemEquipped(a)) || a.name.localeCompare(b.name, "pt-BR");
@@ -1258,13 +1263,12 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const allInventory = actor.items
       .filter((i) => INVENTORY_ITEM_TYPES.includes(i.type))
       .sort(compareInventory);
-    const inventorySorts = INVENTORY_SORTS.map((s) => ({
-      ...s,
-      selected: s.id === this.#inventorySort,
-    }));
-
-    // Cosmetic client setting: hide only items actually rendered in a Paper Doll slot (never changes load or tab count)
-    const hideEquippedInBackpack = Boolean(game.settings.get(MODULE_ID, SETTINGS.HIDE_EQUIPPED_IN_BACKPACK));
+    const inventorySorts = INVENTORY_SORTS
+      .filter((s) => !hideEquippedInBackpack || s.id !== "equipped")
+      .map((s) => ({
+        ...s,
+        selected: s.id === effectiveInventorySort,
+      }));
     const dollItemIds = new Set(
       [...leftSlots, ...rightSlots].map((s) => s.item?.id).filter(Boolean),
     );
