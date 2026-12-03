@@ -1399,7 +1399,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const characterSubtabs = CHARACTER_SUBTABS.map((st) => ({
       ...st,
       active: st.id === this.#activeSubtab,
-      count: st.id === "effects" || st.id === "powers" ? (counts[st.id] ?? null) : null,
+      count: st.id === "effects" || st.id === "powers" || st.id === "spells" ? (counts[st.id] ?? null) : null,
     }));
 
     const defenseAbilityOptions = ABILITY_KEYS.map((k) => ({
@@ -1534,10 +1534,10 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const totalSpellDC = baseDC > 0 ? baseDC + castAttrMod : 10 + castAttrMod;
     const traits = buildTraitsContext(system);
 
-    // M4: Biography & Journal (enrich HTML only when Biography sub-tab is active)
+    // M4: Biography & Journal (enrich HTML only when Biography tab is active)
     const disableJournal = Boolean(getT20Setting("disableJournal", false));
     let biography = null;
-    if (this.#activeTab === "character" && this.#activeSubtab === "biography") {
+    if (this.#activeTab === "biography") {
       const detalhes = system.detalhes ?? {};
       const bioRaw = detalhes.biography?.value ?? "";
       const diarioRaw = detalhes.diario?.value ?? "";

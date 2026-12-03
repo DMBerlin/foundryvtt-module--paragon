@@ -14,7 +14,7 @@ export const DISPLAY_MODES = Object.freeze({
 export const TABS = Object.freeze([
   { id: "inventory", icon: "fa-solid fa-backpack", label: "PARAGON.Tabs.Inventory" },
   { id: "character", icon: "fa-solid fa-user-shield", label: "PARAGON.Tabs.Character" },
-  { id: "spells", icon: "fa-solid fa-wand-sparkles", label: "PARAGON.Tabs.Spells" },
+  { id: "biography", icon: "fa-solid fa-feather-pointed", label: "PARAGON.Tabs.Biography" },
 ]);
 
 export const CHARACTER_SUBTABS = Object.freeze([
@@ -22,7 +22,7 @@ export const CHARACTER_SUBTABS = Object.freeze([
   { id: "combat", icon: "fa-solid fa-swords", label: "PARAGON.Tabs.Combat" },
   { id: "effects", icon: "fa-solid fa-sparkles", label: "PARAGON.Tabs.Effects" },
   { id: "powers", icon: "fa-solid fa-burst", label: "PARAGON.Tabs.Powers" },
-  { id: "biography", icon: "fa-solid fa-feather-pointed", label: "PARAGON.Tabs.Biography" },
+  { id: "spells", icon: "fa-solid fa-wand-sparkles", label: "PARAGON.Tabs.Spells" },
 ]);
 
 export const INVENTORY_SORTS = Object.freeze([
