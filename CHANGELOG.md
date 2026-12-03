@@ -6,6 +6,22 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## Unreleased
 
+### Added
+
+- **Layout WotR v2 (Coluna do Herói persistente & navegação em 2 níveis):** barra principal reorganizada em `Inventário`, `Personagem` (com sub-abas `Resumo`, `Combate`, `Efeitos`, `Poderes` e `Grimório` compartilhando a Coluna do Herói persistente) e `Biografia` em largura total.
+- **Aba Resumo & Combate Marcial:** nova aba `Resumo` reunindo Outras Características, Resistências a Dano, Proficiências e Perícias em 2 colunas, liberando a aba `Combate` para foco marcial em 2 colunas sem duplicações.
+- **Poderes & Grimório em tiles estilo WotR:** grade recolhível de 2–3 colunas em `Poderes`, medalhões circulares de círculo (`★` e `1`–`5`) em `Grimório`, bandeja rápida de Magias Preparadas e arraste nativo (`item.toDragData()`) para a hotbar do Foundry.
+- **Aba Biografia em 3 zonas (Retrato de Corpo Inteiro + Master-Detail):** coluna de retrato de corpo inteiro (`fullBodyArt` com seletor, reset e fallback encadeado), barra lateral de entradas (`Biografia`, `Diário de Campanha`, `Cadernos 1–4` respeitando `disableJournal` e `Anotações Rápidas`) e painel amplo de editor único com proteção de rascunhos e gravações concorrentes.
+- **Sistema de Efeitos em 3 camadas (Tormenta20 1.6.7):** modelo unificado (`scripts/effects.mjs`) alimentando o palco do token, a faixa de efeitos ativos/sustentados em `Combate` e a aba dedicada `Efeitos` em 4 seções (`Ativos`, `Efeitos de Uso`, `Passivos`, `Inativos`) com `Sempre Aplicar`, `ActiveEffectWizard`, chips humanizados de modificadores/dano e botão `Fim de Cena` restrito ao Mestre.
+- **Palco do Token Dinâmico:** feedback visual de PV (ferimentos, pulso, shake e números flutuantes), dessaturação progressiva do token por PM, trilha de condições/efeitos ativos com tooltips nativos e atalho prioritário `T` para fixar tooltips.
+- **Ordenação não destrutiva da Mochila:** seletor de ordenação na Mochila, ocultando automaticamente a opção `Equipados primeiro` quando `hideEquippedInBackpack` estiver ativo.
+
+### Fixed
+
+- Normalização de margem e altura uniforme nos cards em grade de Poderes e Magias, corrigindo diferença de dimensão no último item da lista.
+- Estabilização das barras de busca filtradas, scrollbars em janelas estreitas e respeito a `[hidden]` em contêineres grid/flex.
+- Refinamento do highlight de foco nos títulos editáveis de cadernos e do hover compacto nos botões da barra do `<prose-mirror>`.
+
 ## v0.1.1 - 2026-12-03
 
 **Compatibilidade:** Foundry VTT (mínimo 14, verificado 14.370) · Tormenta20 (mínimo 1.6.6, verificado 1.6.7)
