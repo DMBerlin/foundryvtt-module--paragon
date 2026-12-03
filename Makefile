@@ -1,25 +1,71 @@
-MODULE_ID    := paragon
-FOUNDRY_DATA ?= $(HOME)/Library/Application Support/FoundryVTT/Data
-MODULE_LINK  := $(FOUNDRY_DATA)/modules/$(MODULE_ID)
+# Makefile — Paragon (Foundry VTT v14+ / Tormenta20)
+#
+# Uso: `make` (ou `make help`) lista todos os comandos disponíveis.
+#      Variáveis sobrescrevíveis: FOUNDRY_DATA, FOUNDRY_APP.
+
+FOUNDRY_MODULE := paragon
+FOUNDRY_APP    ?= $(HOME)/Documents/FoundryVTT/FoundryVTT-14.370
+FOUNDRY_DATA   ?= $(HOME)/Library/Application Support/FoundryVTT/Data
+DIST_DIR       := $(CURDIR)/dist
+BUNDLE_DIR     := $(DIST_DIR)/$(FOUNDRY_MODULE)
+BUNDLE_ZIP     := $(DIST_DIR)/$(FOUNDRY_MODULE).zip
 
 .DEFAULT_GOAL := help
 
-.PHONY: help link unlink check
+.PHONY: help check test bundle package deploy link unlink start-foundry clean
 
-help: ## Mostra os alvos disponíveis
+help: ## Mostra esta ajuda
+	@echo "Paragon — Foundry VTT v14+ / Tormenta20 Character Sheet"
+	@echo ""
+	@echo "Uso: make <alvo>"
+	@echo ""
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | \
-		awk 'BEGIN {FS = ":.*## "}; {printf "  %-10s %s\n", $$1, $$2}'
+		awk 'BEGIN {FS = ":.*## "}; {printf "  %-15s %s\n", $$1, $$2}'
 
-link: ## Cria symlink deste worktree em FoundryVTT/Data/modules/paragon
+check: ## Valida module.json, arquivos declarados, chaves i18n, templates e sintaxe JS
+	@node tools/check.mjs
+	@for f in scripts/*.mjs scripts/*/*.mjs tools/*.mjs; do [ -f "$$f" ] && node --check "$$f" || exit 1; done
+
+test: check ## Alias para check
+
+package: check ## Gera dist/module.zip e dist/module.json validados para GitHub Release
+	@bash tools/package.sh
+
+bundle: check ## Gera o bundle limpo em dist/paragon/ e dist/paragon.zip
+	@rm -rf "$(BUNDLE_DIR)" "$(BUNDLE_ZIP)"
+	@mkdir -p "$(BUNDLE_DIR)"
+	@cp -R module.json LICENSE README.md CHANGELOG.md lang scripts styles templates "$(BUNDLE_DIR)/"
+	@cp module.json "$(DIST_DIR)/module.json"
+	@cd "$(DIST_DIR)" && zip -rq "$(FOUNDRY_MODULE).zip" "$(FOUNDRY_MODULE)"
+	@echo "Bundle pronto: $(BUNDLE_DIR) e $(BUNDLE_ZIP)"
+
+link: ## Cria symlink deste worktree direto em Foundry Data/modules/paragon (dev instantâneo)
 	@test -d "$(FOUNDRY_DATA)/modules" || { echo "Pasta não encontrada: $(FOUNDRY_DATA)/modules"; exit 1; }
-	@if [ -e "$(MODULE_LINK)" ] && [ ! -L "$(MODULE_LINK)" ]; then \
-		echo "Já existe uma pasta real em $(MODULE_LINK); remova-a antes."; exit 1; fi
-	@ln -sfn "$(CURDIR)" "$(MODULE_LINK)"
-	@echo "Ligado: $(MODULE_LINK) -> $(CURDIR)"
+	@if [ -e "$(FOUNDRY_DATA)/modules/$(FOUNDRY_MODULE)" ] && [ ! -L "$(FOUNDRY_DATA)/modules/$(FOUNDRY_MODULE)" ]; then \
+		echo "Já existe uma pasta real em $(FOUNDRY_DATA)/modules/$(FOUNDRY_MODULE); remova-a antes."; exit 1; fi
+	@ln -sfn "$(CURDIR)" "$(FOUNDRY_DATA)/modules/$(FOUNDRY_MODULE)"
+	@echo "Symlink criado: $(FOUNDRY_DATA)/modules/$(FOUNDRY_MODULE) -> $(CURDIR)"
 
-unlink: ## Remove o symlink do Foundry local
-	@if [ -L "$(MODULE_LINK)" ]; then rm "$(MODULE_LINK)"; echo "Symlink removido."; fi
+deploy: bundle ## Gera o bundle e disponibiliza em FoundryVTT-14.370 (via symlink para dist/paragon)
+	@test -d "$(FOUNDRY_APP)" || { echo "Build do Foundry não encontrada: $(FOUNDRY_APP)"; exit 1; }
+	@test -d "$(FOUNDRY_DATA)/modules" || { echo "Pasta não encontrada: $(FOUNDRY_DATA)/modules"; exit 1; }
+	@if [ -e "$(FOUNDRY_DATA)/modules/$(FOUNDRY_MODULE)" ] && [ ! -L "$(FOUNDRY_DATA)/modules/$(FOUNDRY_MODULE)" ]; then \
+		echo "Já existe uma pasta real em $(FOUNDRY_DATA)/modules/$(FOUNDRY_MODULE); remova-a antes."; exit 1; fi
+	@ln -sfn "$(BUNDLE_DIR)" "$(FOUNDRY_DATA)/modules/$(FOUNDRY_MODULE)"
+	@echo "Bundle disponibilizado para $(FOUNDRY_APP):"
+	@echo "  $(FOUNDRY_DATA)/modules/$(FOUNDRY_MODULE) -> $(BUNDLE_DIR)"
 
-check: ## Valida sintaxe JS e JSON do módulo
-	@node -e 'JSON.parse(require("fs").readFileSync("module.json","utf8")); JSON.parse(require("fs").readFileSync("lang/pt-BR.json","utf8")); console.log("JSON OK");'
-	@for f in $$(find scripts -name '*.mjs'); do node --check "$$f" || exit 1; done && echo "JS OK"
+unlink: ## Remove o symlink do módulo no Foundry local
+	@if [ -L "$(FOUNDRY_DATA)/modules/$(FOUNDRY_MODULE)" ]; then \
+		rm "$(FOUNDRY_DATA)/modules/$(FOUNDRY_MODULE)"; \
+		echo "Symlink removido."; \
+	else \
+		echo "Nenhum symlink encontrado."; \
+	fi
+
+start-foundry: ## Inicia o servidor FoundryVTT-14.370 local
+	@$(MAKE) -C "$(FOUNDRY_APP)" start
+
+clean: ## Remove artefatos gerados em dist/
+	@rm -rf "$(DIST_DIR)"
+	@echo "Removido: $(DIST_DIR)"
