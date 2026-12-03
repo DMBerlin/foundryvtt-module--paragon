@@ -414,12 +414,12 @@
               {{#if (and tokenStage.enabled tokenStage.statusIcons.length)}}
                 <div class="paragon-stage-statuses" aria-label="{{localize 'PARAGON.PaperDoll.ActiveConditions'}}">
                   {{#each tokenStage.statusIcons as |st|}}
-                    <span class="paragon-stage-status" title="{{st.label}}">
+                    <span class="paragon-stage-status" data-tooltip="{{st.label}}" data-tooltip-direction="UP" aria-label="{{st.label}}">
                       <img src="{{st.img}}" alt="{{st.label}}" draggable="false" />
                     </span>
                   {{/each}}
                   {{#if tokenStage.extraStatusCount}}
-                    <span class="paragon-stage-status-more">+{{tokenStage.extraStatusCount}}</span>
+                    <span class="paragon-stage-status-more" data-tooltip="{{tokenStage.extraStatusTooltip}}" data-tooltip-direction="UP" aria-label="{{tokenStage.extraStatusTooltip}}">+{{tokenStage.extraStatusCount}}</span>
                   {{/if}}
                 </div>
               {{/if}}

@@ -980,6 +980,7 @@
   --pg-grid-pos-x: 50%;
   --pg-grid-pos-y: 50%;
   --pg-grid-line-color: rgba(243, 215, 150, 0.16);
+  --pg-pm-saturate: 1;
   position: relative;
   height: 100%;
   min-height: 280px;
@@ -997,21 +998,21 @@
   user-select: none;
 }
 
-/* PM Channel (Option B): Static tactical grid luminosity only — never animates pulse */
+/* PM Channel: Progressive token desaturation (anemic look as mana drains; grid stays original) */
 .paragon-token-stage[data-stage-effects="on"][data-pm-tier="full"] {
-  --pg-grid-line-color: rgba(154, 206, 255, 0.28);
+  --pg-pm-saturate: 1;
 }
 
 .paragon-token-stage[data-stage-effects="on"][data-pm-tier="mid"] {
-  --pg-grid-line-color: rgba(214, 202, 168, 0.18);
+  --pg-pm-saturate: 0.74;
 }
 
 .paragon-token-stage[data-stage-effects="on"][data-pm-tier="low"] {
-  --pg-grid-line-color: rgba(168, 160, 150, 0.12);
+  --pg-pm-saturate: 0.45;
 }
 
 .paragon-token-stage[data-stage-effects="on"][data-pm-tier="empty"] {
-  --pg-grid-line-color: rgba(132, 128, 124, 0.08);
+  --pg-pm-saturate: 0.18;
 }
 
 .paragon-arch-stage.paragon-token-stage[data-grid-span-x="2"] {
@@ -1253,6 +1254,10 @@
   transition: filter 240ms ease, opacity 240ms ease;
 }
 
+.paragon-token-stage[data-stage-effects="on"] .paragon-token-preview img {
+  filter: saturate(var(--pg-pm-saturate, 1)) drop-shadow(0 8px 14px rgba(0, 0, 0, 0.78));
+}
+
 /* Conditions Channel: Single dominant token filter by strict precedence */
 .paragon-token-stage[data-stage-effects="on"][data-token-filter="dead"] .paragon-token-preview img {
   filter: grayscale(0.88) brightness(0.55) drop-shadow(0 8px 14px rgba(0, 0, 0, 0.85));
@@ -1267,12 +1272,12 @@
 }
 
 .paragon-token-stage[data-stage-effects="on"][data-token-filter="prone"] .paragon-token-preview img {
-  filter: brightness(0.84) drop-shadow(0 4px 8px rgba(0, 0, 0, 0.82));
+  filter: saturate(var(--pg-pm-saturate, 1)) brightness(0.84) drop-shadow(0 4px 8px rgba(0, 0, 0, 0.82));
 }
 
 .paragon-token-stage[data-stage-effects="on"][data-token-filter="invisible"] .paragon-token-preview img {
   opacity: 0.36;
-  filter: drop-shadow(0 0 8px rgba(176, 214, 255, 0.45));
+  filter: saturate(var(--pg-pm-saturate, 1)) drop-shadow(0 0 8px rgba(176, 214, 255, 0.45));
 }
 
 /* Floating damage / heal number echo */
@@ -1349,6 +1354,14 @@
   border: 1px solid rgba(243, 215, 150, 0.42);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
   pointer-events: auto;
+  cursor: help;
+  transition: border-color 140ms ease, transform 140ms ease;
+}
+
+.paragon-stage-status:hover,
+.paragon-stage-status-more:hover {
+  border-color: var(--pg-accent);
+  transform: translateY(-1px);
 }
 
 .paragon-stage-status img {

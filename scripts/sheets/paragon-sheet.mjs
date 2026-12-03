@@ -282,7 +282,7 @@ function hashSeed(str) {
 /**
  * Compute 3-channel dynamic visual state for the Virtual Grid Token Stage:
  * - HP channel: floor blood stains, cell border urgency, arch vignette (respecting T20 negative dying range).
- * - PM channel: static tactical grid luminosity only (never animates pulse; neutral when pm.max <= 0).
+ * - PM channel: progressive token saturation loss as mana drains (neutral when pm.max <= 0).
  * - Conditions channel: single dominant token filter by strict precedence + native T20 status icon rail.
  */
 function computeTokenStageState(actor, pv, pm, enabled) {
@@ -296,6 +296,7 @@ function computeTokenStageState(actor, pv, pm, enabled) {
       bloodVariant: 0,
       statusIcons: [],
       extraStatusCount: 0,
+      extraStatusTooltip: "",
     };
   }
 
@@ -358,7 +359,9 @@ function computeTokenStageState(actor, pv, pm, enabled) {
   activeIcons.sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
   const MAX_STAGE_ICONS = 6;
   const statusIcons = activeIcons.slice(0, MAX_STAGE_ICONS);
-  const extraStatusCount = Math.max(0, activeIcons.length - MAX_STAGE_ICONS);
+  const extraStatuses = activeIcons.slice(MAX_STAGE_ICONS);
+  const extraStatusCount = extraStatuses.length;
+  const extraStatusTooltip = extraStatuses.map((st) => st.label).join(", ");
 
   return {
     enabled: true,
@@ -369,6 +372,7 @@ function computeTokenStageState(actor, pv, pm, enabled) {
     bloodVariant: hashSeed(actor.id) % 3,
     statusIcons,
     extraStatusCount,
+    extraStatusTooltip,
   };
 }
 
