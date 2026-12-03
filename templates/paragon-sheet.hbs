@@ -963,19 +963,19 @@
                         </div>
                       </div>
                       <div class="paragon-effect-card-actions">
-                        {{#if ef.isOnUse}}
-                          {{#if ef.canToggle}}
-                            <button
-                              type="button"
-                              class="paragon-always-apply-btn {{#if ef.alwaysApply}}is-active{{/if}}"
-                              data-action="toggleEffect"
-                              title="{{localize 'PARAGON.Effects.AlwaysApplyHint'}}"
-                            >
-                              <i class="fa-regular {{#if ef.alwaysApply}}fa-square-check{{else}}fa-square{{/if}}"></i>
-                              <span>{{localize "PARAGON.Effects.AlwaysApply"}}</span>
-                            </button>
-                          {{/if}}
-                        {{else if ef.canToggle}}
+                        {{#if (and ef.isOnUse ef.canToggle)}}
+                          <button
+                            type="button"
+                            class="paragon-always-apply-btn {{#if ef.alwaysApply}}is-active{{/if}}"
+                            data-action="toggleEffectAutomatic"
+                            title="{{localize 'PARAGON.Effects.AlwaysApplyHint'}}"
+                            {{disabled ef.disabled}}
+                          >
+                            <i class="fa-regular {{#if ef.alwaysApply}}fa-square-check{{else}}fa-square{{/if}}"></i>
+                            <span>{{localize "PARAGON.Effects.AlwaysApply"}}</span>
+                          </button>
+                        {{/if}}
+                        {{#if ef.canToggle}}
                           <button
                             type="button"
                             class="paragon-row-action"

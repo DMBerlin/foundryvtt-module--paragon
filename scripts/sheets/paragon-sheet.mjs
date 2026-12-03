@@ -538,6 +538,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       adjustResource: ParagonCharacterSheet.#onAdjustResource,
       openRest: ParagonCharacterSheet.#onOpenRest,
       toggleEffect: ParagonCharacterSheet.#onToggleEffect,
+      toggleEffectAutomatic: ParagonCharacterSheet.#onToggleEffectAutomatic,
       editEffect: ParagonCharacterSheet.#onEditEffect,
       deleteEffect: ParagonCharacterSheet.#onDeleteEffect,
       openEffectSource: ParagonCharacterSheet.#onOpenEffectSource,
@@ -713,11 +714,14 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       el = this.element.querySelector(`.paragon-effect-card[data-effect-uuid="${CSS.escape(focus.uuid)}"]`);
     }
     if (!el) return;
-    el.scrollIntoView({ block: "center", behavior: "smooth" });
-    el.classList.remove("is-focus-pulse");
-    void el.offsetWidth;
-    el.classList.add("is-focus-pulse");
-    el.addEventListener("animationend", () => el.classList.remove("is-focus-pulse"), { once: true });
+    const reducedMotion = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+    el.scrollIntoView({ block: "center", behavior: reducedMotion ? "auto" : "smooth" });
+    if (!reducedMotion) {
+      el.classList.remove("is-focus-pulse");
+      void el.offsetWidth;
+      el.classList.add("is-focus-pulse");
+      el.addEventListener("animationend", () => el.classList.remove("is-focus-pulse"), { once: true });
+    }
   }
 
   #cancelItemTooltip() {
@@ -1914,7 +1918,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     });
     const emptyEl = this.element.querySelector(`[data-search-empty="${scope}"]`);
     if (emptyEl) {
-      emptyEl.hidden = !(needle && rows.length > 0 && totalVisible === 0);
+      emptyEl.hidden = !(needle && totalVisible === 0);
     }
   }
 
@@ -2229,7 +2233,12 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         this.#scheduleEffectsRefresh();
       }
     });
-    this.#hookIds.push(["updateCombat", combatHookId]);
+    const worldTimeHookId = Hooks.on("updateWorldTime", () => {
+      if (buildEffectsModel(this.document, { editable: this.isEditable }).hasTimedEffects) {
+        this.#scheduleEffectsRefresh();
+      }
+    });
+    this.#hookIds.push(["updateCombat", combatHookId], ["updateWorldTime", worldTimeHookId]);
 
     const ContextMenuCls = foundry.applications?.ux?.ContextMenu?.implementation
       ?? foundry.applications?.ux?.ContextMenu;
@@ -3082,11 +3091,15 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const effectUuid = target.closest("[data-effect-uuid]")?.dataset.effectUuid;
     const effect = await this.#resolveApplicableEffect(effectUuid);
     if (!effect || effect.isSuppressed || !effect.parent?.isOwner) return;
-    if (effect.system?.onuse) {
-      await effect.update({ "system.abilityUse.automatic": !effect.system?.abilityUse?.automatic });
-    } else {
-      await effect.update({ disabled: !effect.disabled });
-    }
+    await effect.update({ disabled: !effect.disabled });
+  }
+
+  static async #onToggleEffectAutomatic(event, target) {
+    if (!this.isEditable) return;
+    const effectUuid = target.closest("[data-effect-uuid]")?.dataset.effectUuid;
+    const effect = await this.#resolveApplicableEffect(effectUuid);
+    if (!effect || effect.isSuppressed || effect.disabled || !effect.system?.onuse || !effect.parent?.isOwner) return;
+    await effect.update({ "system.abilityUse.automatic": !effect.system?.abilityUse?.automatic });
   }
 
   static async #onEditEffect(event, target) {
@@ -3158,10 +3171,12 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     if (navType === "effect") {
       this.#searchTerms.effects = "";
       this.#effectsFilter = "all";
-      this.#effectsCollapsed.active = false;
-      this.#effectsCollapsed.onuse = false;
-      this.#effectsCollapsed.passive = false;
-      this.#effectsCollapsed.inactive = false;
+      const model = buildEffectsModel(this.document, { editable: this.isEditable });
+      const targetEntry = model.all.find((e) => e.uuid === navId);
+      const targetSec = targetEntry?.visualSection || "active";
+      if (Object.hasOwn(this.#effectsCollapsed, targetSec)) {
+        this.#effectsCollapsed[targetSec] = false;
+      }
       this.#focusTarget = { type: "effect", uuid: navId };
       this.#activeTab = "effects";
       this.render();

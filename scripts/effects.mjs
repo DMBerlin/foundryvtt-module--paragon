@@ -152,7 +152,11 @@ export function extractExplicitDuration(ef) {
   }
 
   if (liveRemaining !== null) {
-    const unitKind = durType === "seconds" || units === "seconds" ? "seconds" : "rounds";
+    const unitKind = durType === "seconds" || units === "seconds"
+      ? "seconds"
+      : units === "minutes" || units === "hours"
+        ? units
+        : "rounds";
     return formatTimedDuration(liveRemaining, unitKind, rawLabel);
   }
 
@@ -189,7 +193,7 @@ export function extractExplicitDuration(ef) {
 export function isSceneEndActorEffect(ef, actor) {
   if (!ef || !actor) return false;
   if (ef.parent?.uuid !== actor.uuid || !ef.parent?.isOwner) return false;
-  if (classifyT20Effect(ef) !== "temporary") return false;
+  if (ef.isSuppressed || ef.system?.onuse) return false;
   return extractExplicitDuration(ef).isSceneEnd;
 }
 
@@ -248,8 +252,8 @@ const DAMAGE_TAG_FALLBACK = Object.freeze({
 function humanizeChangeKey(key) {
   const k = String(key ?? "").trim();
   if (!k) return "";
-  if (ONUSE_KEY_LABELS[k]) return ONUSE_KEY_LABELS[k];
-  if (MODIFIER_KEY_LABELS[k]) return MODIFIER_KEY_LABELS[k];
+  if (Object.hasOwn(ONUSE_KEY_LABELS, k)) return ONUSE_KEY_LABELS[k];
+  if (Object.hasOwn(MODIFIER_KEY_LABELS, k)) return MODIFIER_KEY_LABELS[k];
 
   if (k.startsWith("system.attributes.defesa") || k === "defesa") {
     return game.i18n.localize("PARAGON.Header.Defense");
@@ -260,37 +264,46 @@ function humanizeChangeKey(key) {
 
   const modAttrMatch = k.match(/^system\.modificadores\.atributos\.([a-z]+)$/);
   if (modAttrMatch) {
-    return `Testes ${ABILITY_SHORT[modAttrMatch[1]] || modAttrMatch[1].toUpperCase()}`;
+    const code = modAttrMatch[1];
+    return `Testes ${Object.hasOwn(ABILITY_SHORT, code) ? ABILITY_SHORT[code] : code.toUpperCase()}`;
   }
 
   const modSkillAttrMatch = k.match(/^system\.modificadores\.pericias\.atr\.([a-z]+)$/);
   if (modSkillAttrMatch) {
-    return `Perícias (${ABILITY_SHORT[modSkillAttrMatch[1]] || modSkillAttrMatch[1].toUpperCase()})`;
+    const code = modSkillAttrMatch[1];
+    return `Perícias (${Object.hasOwn(ABILITY_SHORT, code) ? ABILITY_SHORT[code] : code.toUpperCase()})`;
   }
 
   const moveMatch = k.match(/^system\.attributes\.movement\.([a-z]+)/);
   if (moveMatch) {
-    return MOVEMENT_LABELS[moveMatch[1]] || moveMatch[1];
+    const code = moveMatch[1];
+    return Object.hasOwn(MOVEMENT_LABELS, code) ? MOVEMENT_LABELS[code] : code;
   }
 
   const attrMatch = k.match(/^(?:system\.)?atributos\.([a-z]+)/);
   if (attrMatch) {
-    return ABILITY_SHORT[attrMatch[1]] || attrMatch[1].toUpperCase();
+    const code = attrMatch[1];
+    return Object.hasOwn(ABILITY_SHORT, code) ? ABILITY_SHORT[code] : code.toUpperCase();
   }
 
   const skillMatch = k.match(/^(?:system\.)?pericias\.([a-z0-9_]+)(?:\.([a-z]+))?/);
   if (skillMatch) {
     const skKey = skillMatch[1];
-    const cfgLabel = CONFIG.T20?.pericias?.[skKey]?.label;
-    const skName = cfgLabel ? game.i18n.localize(cfgLabel) : skKey.toUpperCase();
+    const periciasCfg = CONFIG.T20?.pericias;
+    const cfgLabel = periciasCfg && Object.hasOwn(periciasCfg, skKey) ? periciasCfg[skKey]?.label : null;
+    const skName = typeof cfgLabel === "string" ? game.i18n.localize(cfgLabel) : skKey.toUpperCase();
     if (skillMatch[2] === "treinado") return `${skName} (${game.i18n.localize("PARAGON.Skills.Trained")})`;
     return skName;
   }
 
   const resMatch = k.match(/^system\.tracos\.resistencias\.([a-z]+)/);
   if (resMatch) {
-    const dmgCfg = CONFIG.T20?.damageTypes?.[resMatch[1]];
-    const dmgLabel = dmgCfg ? game.i18n.localize(dmgCfg) : (DAMAGE_TAG_FALLBACK[resMatch[1]] || resMatch[1]);
+    const code = resMatch[1];
+    const dmgTypes = CONFIG.T20?.damageTypes;
+    const dmgCfg = dmgTypes && Object.hasOwn(dmgTypes, code) ? dmgTypes[code] : null;
+    const dmgLabel = typeof dmgCfg === "string"
+      ? game.i18n.localize(dmgCfg)
+      : (Object.hasOwn(DAMAGE_TAG_FALLBACK, code) ? DAMAGE_TAG_FALLBACK[code] : code);
     return `RD ${dmgLabel}`;
   }
 
@@ -302,12 +315,15 @@ function humanizeChangeKey(key) {
 }
 
 function humanizeDamageTags(raw) {
-  return raw.replace(/\[([a-z]+)\]/gi, (_, code) => {
+  return raw.replace(/\s*\[([a-z]+)\]/gi, (_, code) => {
     const lower = code.toLowerCase();
-    const cfg = CONFIG.T20?.damageTypes?.[lower];
-    const name = cfg ? game.i18n.localize(cfg) : DAMAGE_TAG_FALLBACK[lower];
-    return name ? ` (${name})` : `[${code}]`;
-  });
+    const dmgTypes = CONFIG.T20?.damageTypes;
+    const cfg = dmgTypes && Object.hasOwn(dmgTypes, lower) ? dmgTypes[lower] : null;
+    const name = typeof cfg === "string"
+      ? game.i18n.localize(cfg)
+      : (Object.hasOwn(DAMAGE_TAG_FALLBACK, lower) ? DAMAGE_TAG_FALLBACK[lower] : null);
+    return name ? ` (${name})` : ` [${code}]`;
+  }).trim();
 }
 
 function formatChangeValue(change) {
@@ -354,7 +370,9 @@ export function formatEffectChanges(ef) {
     const val = formatChangeValue(ch);
     if (!label || !val) continue;
     const isMove = String(ch?.key ?? "").startsWith("system.attributes.movement.");
-    const suffix = isMove && Number.isFinite(Number(ch?.value)) ? "m" : "";
+    const mode = ch?.mode ?? ch?.type;
+    const isMul = mode === CONST.ACTIVE_EFFECT_MODES?.MULTIPLY || mode === "multiply" || mode === 1;
+    const suffix = isMove && !isMul && Number.isFinite(Number(ch?.value)) ? "m" : "";
     out.push(`${label} ${val}${suffix}`.trim());
   }
   return out;
@@ -430,7 +448,7 @@ export function buildEffectsModel(actor, { editable = true } = {}) {
       isTemporary: Boolean(ef.isTemporary),
       isOnUse,
       isOnUseTemp: t20Category === "onuseTemp",
-      alwaysApply: isOnUse && Boolean(ef.system?.abilityUse?.automatic),
+      alwaysApply: isOnUse && !ef.disabled && Boolean(ef.system?.abilityUse?.automatic),
       isCondition,
       statuses,
       isFromItem,
@@ -469,8 +487,8 @@ export function buildEffectsModel(actor, { editable = true } = {}) {
   const sustainedEffects = active.filter((e) => e.duration.isSustained);
   const hasSustainingStatus = Boolean(actor.statuses?.has("sustentando"));
   const sustainedCount = Math.max(sustainedEffects.length, hasSustainingStatus ? 1 : 0);
-  const sceneEndActorEffects = active.filter((e) => e._sceneEndActor && e.canDelete);
-  const sceneEndItemEffectCount = active.filter((e) => e.isFromItem && e.duration.isSceneEnd).length;
+  const sceneEndActorEffects = entries.filter((e) => e._sceneEndActor && e.canDelete);
+  const sceneEndItemEffectCount = entries.filter((e) => e.isFromItem && !e.suppressed && !e.isOnUse && e.duration.isSceneEnd).length;
   const hasTimedEffects = active.some((e) => e.duration.isTimed);
 
   return {
@@ -622,7 +640,9 @@ export async function buildEffectTooltipHTML(effect, actor, { sheetId = "" } = {
   } else if (isOnUse) {
     metrics.push({
       label: game.i18n.localize("PARAGON.Effects.AlwaysApply"),
-      value: effect.system?.abilityUse?.automatic ? game.i18n.localize("Yes") : game.i18n.localize("No"),
+      value: !effect.disabled && effect.system?.abilityUse?.automatic
+        ? game.i18n.localize("Yes")
+        : game.i18n.localize("No"),
     });
   }
 
@@ -709,8 +729,9 @@ export async function openActiveEffectWizard(actor, sectionType = "temporary", {
   if (!directSheet && typeof WizardCls === "function") {
     try {
       return await new WizardCls(actor, effectData).render({ force: true });
-    } catch {
-      // Fall through to native document creation if wizard constructor signature differs
+    } catch (err) {
+      ui.notifications?.error(err?.message || String(err));
+      return null;
     }
   }
 

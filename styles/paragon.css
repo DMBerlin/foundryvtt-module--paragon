@@ -3565,6 +3565,8 @@
   border: 1px solid var(--pg-border-faint);
   color: var(--pg-text-prose);
   font-size: 0.7rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .paragon-effect-card-actions {
