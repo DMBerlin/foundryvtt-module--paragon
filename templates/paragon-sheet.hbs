@@ -414,15 +414,33 @@
               {{#if (and tokenStage.enabled tokenStage.statusIcons.length)}}
                 <div class="paragon-stage-statuses" role="group" aria-label="{{localize 'PARAGON.PaperDoll.ActiveConditions'}}">
                   {{#each tokenStage.statusIcons as |st|}}
-                    <span class="paragon-stage-status {{#if st.isEffect}}is-effect{{/if}}" role="img" data-tooltip="{{st.tooltip}}" data-tooltip-direction="UP" aria-label="{{st.label}}">
+                    <button
+                      type="button"
+                      class="paragon-stage-status {{#if st.isCondition}}is-condition{{else}}is-effect{{/if}}"
+                      data-action="focusStageEntry"
+                      data-nav-type="{{st.navType}}"
+                      data-nav-id="{{st.navId}}"
+                      {{#if st.effectUuid}}
+                        data-paragon-tooltip="effect"
+                        data-effect-uuid="{{st.effectUuid}}"
+                      {{else}}
+                        data-tooltip="{{st.tooltip}}"
+                        data-tooltip-direction="UP"
+                      {{/if}}
+                      aria-label="{{st.label}}"
+                    >
                       <img src="{{st.img}}" alt="" draggable="false" />
-                    </span>
+                      {{#if st.shortBadge}}
+                        <span class="paragon-stage-dur" aria-hidden="true">{{st.shortBadge}}</span>
+                      {{/if}}
+                    </button>
                   {{/each}}
                   {{#if tokenStage.extraStatusCount}}
                     <button
                       type="button"
                       class="paragon-stage-status-more"
-                      data-action="showStageConditions"
+                      data-action="openActiveEffectsTab"
+                      data-overflow-target="{{tokenStage.extraNavTarget}}"
                       data-tooltip="{{tokenStage.extraStatusTooltip}}"
                       data-tooltip-direction="UP"
                       aria-label="{{tokenStage.extraStatusLabel}}"
@@ -735,61 +753,281 @@
           {{/if}}
         </section>
 
-        {{#if conditions.length}}
-          <section class="paragon-panel">
-            <header class="paragon-panel-header">
-              <h2>{{localize "PARAGON.Combat.Conditions"}}</h2>
-            </header>
-            <div class="paragon-conditions-grid">
-              {{#each conditions as |cond|}}
+        {{!-- Active Effects Tactical Strip (Act Layer) --}}
+        <section class="paragon-panel paragon-combat-effects-strip">
+          <header class="paragon-panel-header">
+            <h2>
+              {{localize "PARAGON.Effects.ActiveStripTitle"}}
+              {{#if combatActiveEffects.length}}
+                <span class="paragon-badge">{{combatActiveEffects.length}}</span>
+              {{/if}}
+            </h2>
+            <div class="paragon-panel-actions">
+              {{#if effectsModel.hasSustainedReminder}}
+                <span class="paragon-sustained-reminder" title="{{localize 'PARAGON.Effects.SustainedReminderHint'}}">
+                  <i class="fa-solid fa-link"></i>
+                  <span>{{localize "PARAGON.Effects.SustainedReminder"}} ({{effectsModel.sustainedCount}})</span>
+                </span>
+              {{/if}}
+              <button type="button" class="paragon-small-btn" data-action="openActiveEffectsTab">
+                <i class="fa-solid fa-sparkles"></i>
+                <span>{{localize "PARAGON.Effects.ManageAll"}}</span>
+              </button>
+            </div>
+          </header>
+          {{#if combatActiveEffects.length}}
+            <div class="paragon-active-chips">
+              {{#each combatActiveEffects as |ef|}}
                 <button
                   type="button"
-                  class="paragon-condition-pill {{#if cond.active}}is-active{{/if}} {{#if cond.suppressed}}is-suppressed{{/if}} {{#if cond.externalOnly}}is-external{{/if}}"
-                  data-action="toggleCondition"
-                  data-status-id="{{cond.id}}"
-                  title="{{cond.label}}{{#if cond.suppressed}} — {{localize 'PARAGON.Combat.ConditionSuppressed'}}{{else if cond.externalOnly}} — {{localize 'PARAGON.Combat.ConditionExternal'}}{{/if}}"
-                  {{disabled (or (not ../editable) cond.externalOnly)}}
+                  class="paragon-active-chip {{#if ef.isCondition}}is-condition{{else}}is-buff{{/if}} {{#if ef.duration.isSustained}}is-sustained{{/if}}"
+                  data-action="focusStageEntry"
+                  data-nav-type="effect"
+                  data-nav-id="{{ef.uuid}}"
+                  data-paragon-tooltip="effect"
+                  data-effect-uuid="{{ef.uuid}}"
                 >
-                  <img src="{{cond.img}}" alt="" />
-                  <span>{{cond.label}}</span>
+                  <img src="{{ef.img}}" alt="" />
+                  <span class="paragon-active-chip-name">{{ef.name}}</span>
+                  {{#if ef.duration.label}}
+                    <span class="paragon-active-chip-dur">{{ef.duration.label}}</span>
+                  {{/if}}
                 </button>
               {{/each}}
             </div>
+          {{else}}
+            <p class="paragon-empty-note">{{localize "PARAGON.Effects.EmptyActive"}}</p>
+          {{/if}}
+        </section>
+
+        {{#if conditions.length}}
+          <section class="paragon-panel">
+            <header class="paragon-panel-header">
+              <button type="button" class="paragon-collapse-heading" data-action="toggleCombatConditions" aria-expanded="{{not combatConditionsCollapsed}}">
+                <i class="fa-solid {{#if combatConditionsCollapsed}}fa-chevron-right{{else}}fa-chevron-down{{/if}}"></i>
+                <h2>{{localize "PARAGON.Combat.Conditions"}}</h2>
+                {{#if activeConditionCount}}
+                  <span class="paragon-badge">{{activeConditionCount}}</span>
+                {{/if}}
+              </button>
+            </header>
+            {{#unless combatConditionsCollapsed}}
+              <div class="paragon-conditions-grid">
+                {{#each conditions as |cond|}}
+                  <button
+                    type="button"
+                    class="paragon-condition-pill {{#if cond.active}}is-active{{/if}} {{#if cond.suppressed}}is-suppressed{{/if}} {{#if cond.externalOnly}}is-external{{/if}}"
+                    data-action="toggleCondition"
+                    data-status-id="{{cond.id}}"
+                    title="{{cond.label}}{{#if cond.suppressed}} — {{localize 'PARAGON.Combat.ConditionSuppressed'}}{{else if cond.externalOnly}} — {{localize 'PARAGON.Combat.ConditionExternal'}}{{/if}}"
+                    {{disabled (or (not ../editable) cond.externalOnly)}}
+                  >
+                    <img src="{{cond.img}}" alt="" />
+                    <span>{{cond.label}}</span>
+                  </button>
+                {{/each}}
+              </div>
+            {{/unless}}
           </section>
         {{/if}}
+      </div>
 
-        <section class="paragon-panel">
-          <header class="paragon-panel-header">
-            <h2>{{localize "PARAGON.Combat.Effects"}}</h2>
-            {{#if editable}}
-              <button type="button" class="paragon-small-btn" data-action="createEffect">
+    {{else if (eq activeTab "effects")}}
+      {{!-- Effects Management Tab (Manage Layer — 4 Visual Sections backed by T20 1.6.7's 6 Native Categories) --}}
+      <div class="paragon-effects-layout">
+        <div class="paragon-m3-toolbar paragon-effects-toolbar">
+          <div class="paragon-search-box">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input
+              type="text"
+              value="{{effectsSearch}}"
+              data-paragon-search="effects"
+              placeholder="{{localize 'PARAGON.Effects.Search'}}"
+            />
+          </div>
+          <div class="paragon-filter-pills">
+            {{#each effectsFilters as |flt|}}
+              <button
+                type="button"
+                class="paragon-pill-btn {{#if flt.active}}is-active{{/if}}"
+                data-action="setEffectsFilter"
+                data-filter="{{flt.id}}"
+              >
+                <span>{{localize flt.label}}</span>
+                <span class="paragon-pill-count">{{flt.count}}</span>
+              </button>
+            {{/each}}
+          </div>
+          {{#if editable}}
+            <div class="paragon-effects-toolbar-actions">
+              {{#if effectsModel.hasSceneEndEffects}}
+                <button
+                  type="button"
+                  class="paragon-small-btn paragon-end-scene-btn"
+                  data-action="endSceneEffects"
+                  title="{{localize 'PARAGON.Effects.EndSceneHint'}}"
+                >
+                  <i class="fa-solid fa-hourglass-end"></i>
+                  <span>{{localize "PARAGON.Effects.EndScene"}}</span>
+                </button>
+              {{/if}}
+              <button
+                type="button"
+                class="paragon-small-btn"
+                data-action="createEffect"
+                data-effect-type="temporary"
+                title="{{localize 'PARAGON.Effects.CreateHint'}}"
+              >
                 <i class="fa-solid fa-plus"></i>
                 <span>{{localize "PARAGON.Combat.AddEffect"}}</span>
               </button>
-            {{/if}}
-          </header>
-          {{#if effects.length}}
-            <ul class="paragon-effect-list">
-              {{#each effects as |ef|}}
-                <li class="paragon-effect-row {{#if ef.disabled}}is-disabled{{/if}}" data-effect-uuid="{{ef.uuid}}">
-                  <button type="button" class="paragon-effect-toggle" data-action="toggleEffect">
-                    <img src="{{ef.img}}" alt="{{ef.name}}" />
-                    <span>
-                      {{ef.name}}
-                      {{#if ef.fromItem}}<em class="paragon-badge">{{ef.sourceName}}</em>{{/if}}
-                    </span>
-                    <i class="fa-solid {{#if ef.disabled}}fa-toggle-off{{else}}fa-toggle-on{{/if}} paragon-toggle-icon"></i>
-                  </button>
-                  <button type="button" class="paragon-row-action" data-action="editEffect" title="{{localize 'T20.Edit'}}">
-                    <i class="fa-solid fa-pen"></i>
-                  </button>
-                </li>
-              {{/each}}
-            </ul>
-          {{else}}
-            <p class="paragon-empty-note">{{localize "PARAGON.Combat.NoEffects"}}</p>
+            </div>
           {{/if}}
-        </section>
+        </div>
+
+        {{#each effectsSections as |sec|}}
+          <section class="paragon-panel paragon-effects-section is-sec-{{sec.key}}" data-search-group="effects">
+            <header class="paragon-panel-header">
+              {{#if sec.canCollapse}}
+                <button
+                  type="button"
+                  class="paragon-collapse-heading"
+                  data-action="toggleEffectSection"
+                  data-section="{{sec.key}}"
+                  aria-expanded="{{not sec.collapsed}}"
+                >
+                  <i class="fa-solid {{#if sec.collapsed}}fa-chevron-right{{else}}fa-chevron-down{{/if}}"></i>
+                  <h2>{{sec.title}}</h2>
+                  <span class="paragon-badge" data-group-count>{{sec.count}}</span>
+                </button>
+              {{else}}
+                <div class="paragon-collapse-heading is-static">
+                  <h2>{{sec.title}}</h2>
+                  <span class="paragon-badge" data-group-count>{{sec.count}}</span>
+                </div>
+              {{/if}}
+              {{#if ../editable}}
+                <button
+                  type="button"
+                  class="paragon-row-action"
+                  data-action="createEffect"
+                  data-effect-type="{{sec.createType}}"
+                  title="{{localize 'PARAGON.Effects.CreateHint'}}"
+                  aria-label="{{localize 'PARAGON.Combat.AddEffect'}}"
+                >
+                  <i class="fa-solid fa-plus"></i>
+                </button>
+              {{/if}}
+            </header>
+            {{#if sec.items.length}}
+              <ul
+                class="paragon-effects-cards"
+                data-collapsible-list
+                data-collapsed="{{#if sec.collapsed}}true{{else}}false{{/if}}"
+                {{#if sec.collapsed}}hidden{{/if}}
+              >
+                {{#each sec.items as |ef|}}
+                  <li
+                    class="paragon-effect-card {{#if ef.suppressed}}is-suppressed{{else if ef.disabled}}is-disabled{{else if ef.isCondition}}is-condition{{else if ef.isOnUse}}is-onuse{{else}}is-buff{{/if}}"
+                    data-effect-uuid="{{ef.uuid}}"
+                    data-search-scope="effects"
+                    data-search-text="{{ef.name}} {{ef.sourceName}} {{#each ef.changes as |c|}}{{c}} {{/each}}"
+                  >
+                      <div class="paragon-effect-card-main" data-paragon-tooltip="effect" data-effect-uuid="{{ef.uuid}}">
+                        <img class="paragon-effect-card-icon" src="{{ef.img}}" alt="" />
+                        <div class="paragon-effect-card-body">
+                          <div class="paragon-effect-card-title-row">
+                            <strong class="paragon-effect-card-name">{{ef.name}}</strong>
+                            {{#if ef.isOnUseTemp}}
+                              <span class="paragon-effect-tag is-temp">{{localize "PARAGON.Effects.TagTemp"}}</span>
+                            {{/if}}
+                            {{#if ef.pmCost}}
+                              <span class="paragon-effect-tag is-pm">{{ef.pmCost}}</span>
+                            {{/if}}
+                            {{#if ef.duration.label}}
+                              <span class="paragon-effect-tag {{#if ef.duration.isSustained}}is-sustained{{else}}is-dur{{/if}}">{{ef.duration.label}}</span>
+                            {{/if}}
+                            {{#if ef.suppressed}}
+                              <span class="paragon-effect-tag is-suppressed">{{localize "PARAGON.Effects.Category.suppressed"}}</span>
+                            {{/if}}
+                          </div>
+                          <div class="paragon-effect-card-meta">
+                            {{#if ef.sourceName}}
+                              <span class="paragon-effect-origin">{{ef.sourceName}}</span>
+                            {{/if}}
+                            {{#each ef.changesPreview as |ch|}}
+                              <span class="paragon-effect-delta">{{ch}}</span>
+                            {{/each}}
+                            {{#if ef.extraChangesCount}}
+                              <span class="paragon-effect-delta is-more">+{{ef.extraChangesCount}}</span>
+                            {{/if}}
+                          </div>
+                        </div>
+                      </div>
+                      <div class="paragon-effect-card-actions">
+                        {{#if ef.isOnUse}}
+                          {{#if ef.canToggle}}
+                            <button
+                              type="button"
+                              class="paragon-always-apply-btn {{#if ef.alwaysApply}}is-active{{/if}}"
+                              data-action="toggleEffect"
+                              title="{{localize 'PARAGON.Effects.AlwaysApplyHint'}}"
+                            >
+                              <i class="fa-regular {{#if ef.alwaysApply}}fa-square-check{{else}}fa-square{{/if}}"></i>
+                              <span>{{localize "PARAGON.Effects.AlwaysApply"}}</span>
+                            </button>
+                          {{/if}}
+                        {{else if ef.canToggle}}
+                          <button
+                            type="button"
+                            class="paragon-row-action"
+                            data-action="toggleEffect"
+                            title="{{#if ef.disabled}}{{localize 'PARAGON.Effects.Enable'}}{{else}}{{localize 'PARAGON.Effects.Disable'}}{{/if}}"
+                          >
+                            <i class="fa-solid {{#if ef.disabled}}fa-toggle-off{{else}}fa-toggle-on{{/if}} paragon-toggle-icon"></i>
+                          </button>
+                        {{/if}}
+                        {{#if ef.canOpenSource}}
+                          <button
+                            type="button"
+                            class="paragon-row-action"
+                            data-action="openEffectSource"
+                            title="{{localize 'PARAGON.Effects.OpenSource'}}"
+                          >
+                            <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                          </button>
+                        {{/if}}
+                        {{#if ef.canEdit}}
+                          <button
+                            type="button"
+                            class="paragon-row-action"
+                            data-action="editEffect"
+                            title="{{localize 'T20.Edit'}}"
+                          >
+                            <i class="fa-solid fa-pen"></i>
+                          </button>
+                        {{/if}}
+                        {{#if ef.canDelete}}
+                          <button
+                            type="button"
+                            class="paragon-row-action is-danger"
+                            data-action="deleteEffect"
+                            title="{{localize 'T20.Delete'}}"
+                          >
+                            <i class="fa-solid fa-trash"></i>
+                          </button>
+                        {{/if}}
+                      </div>
+                  </li>
+                {{/each}}
+              </ul>
+            {{else if (and sec.showEmpty (not sec.collapsed))}}
+              <p class="paragon-empty-note">{{sec.emptyLabel}}</p>
+            {{/if}}
+          </section>
+        {{/each}}
+
+        <p class="paragon-empty-note" data-search-empty="effects" hidden>{{localize "PARAGON.Effects.NoMatch"}}</p>
       </div>
 
     {{else if (eq activeTab "skills")}}

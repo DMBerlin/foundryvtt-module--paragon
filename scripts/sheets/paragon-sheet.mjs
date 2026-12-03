@@ -4,6 +4,7 @@ import {
   COMBAT_SKILL_KEYS,
   DEFAULT_WORN_LIMIT,
   DISPLAY_MODES,
+  EFFECTS_FILTERS,
   INVENTORY_FILTERS,
   INVENTORY_ITEM_TYPES,
   MIN_GRID_CELLS,
@@ -13,6 +14,13 @@ import {
   SETTINGS,
   TABS,
 } from "../constants.mjs";
+import {
+  buildEffectsModel,
+  buildEffectTooltipHTML,
+  buildStageGlanceEntries,
+  isSceneEndActorEffect,
+  openActiveEffectWizard,
+} from "../effects.mjs";
 import { buildItemTooltipHTML } from "../tooltip.mjs";
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
@@ -283,9 +291,9 @@ function hashSeed(str) {
  * Compute 3-channel dynamic visual state for the Virtual Grid Token Stage:
  * - HP channel: floor blood stains, cell border urgency, arch vignette (respecting T20 negative dying range).
  * - PM channel: progressive token saturation loss as mana drains (neutral when pm.max <= 0).
- * - Conditions channel: single dominant token filter by strict precedence + native T20 status icon rail.
+ * - Conditions & Effects channel: single dominant token filter by strict precedence + Glance rail from shared effects model.
  */
-function computeTokenStageState(actor, pv, pm, enabled) {
+function computeTokenStageState(actor, pv, pm, enabled, effectsModel) {
   if (!enabled) {
     return {
       enabled: false,
@@ -338,69 +346,7 @@ function computeTokenStageState(actor, pv, pm, enabled) {
   else if (statuses.has("caido")) tokenFilter = "prone";
   else if (statuses.has("invisivel")) tokenFilter = "invisible";
 
-  // Native T20 active status & active temporary/actor effects icon rail
-  const statusList = Array.isArray(CONFIG.statusEffects)
-    ? CONFIG.statusEffects
-    : Object.values(CONFIG.statusEffects ?? {});
-  const statusMap = new Map();
-  for (const st of statusList) {
-    if (st?.id) statusMap.set(st.id, st);
-  }
-  const escapeText = (val) => (typeof foundry?.utils?.escapeHTML === "function"
-    ? foundry.utils.escapeHTML(String(val ?? ""))
-    : String(val ?? ""));
-  const statusEntries = [];
-  const seenStatusIds = new Set();
-  for (const id of statuses) {
-    if (id === "sobrecarregado") continue;
-    const cfg = statusMap.get(id);
-    if (!cfg) continue;
-    seenStatusIds.add(id);
-    const label = game.i18n.localize(cfg.name || cfg.label || id);
-    statusEntries.push({
-      id,
-      label,
-      tooltip: escapeText(label),
-      img: cfg.img || cfg.icon || "icons/svg/aura.svg",
-      isEffect: false,
-    });
-  }
-  statusEntries.sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
-
-  const effectEntries = [];
-  const seenEffectKeys = new Set();
-  for (const ef of actor.allApplicableEffects()) {
-    if (!ef || ef.disabled || ef.isSuppressed || ef.system?.onuse) continue;
-    const efStatuses = ef.statuses instanceof Set ? [...ef.statuses] : [];
-    if (efStatuses.length > 0 && efStatuses.every((id) => id === "sobrecarregado" || seenStatusIds.has(id))) {
-      continue;
-    }
-    const isDirectActorEffect = ef.parent === actor;
-    if (!ef.isTemporary && !isDirectActorEffect) continue;
-    const rawName = String(ef.name || "").trim();
-    if (!rawName) continue;
-    const dedupeKey = `${rawName.toLowerCase()}|${ef.img || ""}`;
-    if (seenEffectKeys.has(dedupeKey)) continue;
-    seenEffectKeys.add(dedupeKey);
-    const durLabel = ef.duration?.label && ef.duration.label !== "None" ? ef.duration.label : "";
-    const label = durLabel ? `${rawName} (${durLabel})` : rawName;
-    effectEntries.push({
-      id: ef.id,
-      label,
-      tooltip: escapeText(label),
-      img: ef.img || "icons/svg/aura.svg",
-      isEffect: true,
-    });
-  }
-  effectEntries.sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
-
-  const activeIcons = [...statusEntries, ...effectEntries];
-  const MAX_STAGE_ICONS = 6;
-  const statusIcons = activeIcons.slice(0, MAX_STAGE_ICONS);
-  const extraStatuses = activeIcons.slice(MAX_STAGE_ICONS);
-  const extraStatusCount = extraStatuses.length;
-  const extraStatusLabel = extraStatuses.map((st) => st.label).join(", ");
-  const extraStatusTooltip = escapeText(extraStatusLabel);
+  const glance = buildStageGlanceEntries(actor, effectsModel);
 
   return {
     enabled: true,
@@ -409,10 +355,7 @@ function computeTokenStageState(actor, pv, pm, enabled) {
     hasTempPv: (Number(pv?.temp) || 0) > 0,
     tokenFilter,
     bloodVariant: hashSeed(actor.id) % 3,
-    statusIcons,
-    extraStatusCount,
-    extraStatusLabel,
-    extraStatusTooltip,
+    ...glance,
   };
 }
 
@@ -516,10 +459,13 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #spellsCircle = "all";
   #spellsPreparedOnly = false;
   #activeBioNote = "diario1";
-  #searchTerms = { skills: "", powers: "", spells: "" };
+  #effectsFilter = "all";
+  #effectsCollapsed = { active: false, onuse: false, passive: true, inactive: true };
+  #combatConditionsCollapsed = false;
+  #focusTarget = null;
+  #searchTerms = { skills: "", powers: "", spells: "", effects: "" };
   #windowedPosition = null;
   #resizeListener = null;
-  #keydownListener = null;
   #tooltipTimer = null;
   #tooltipToken = 0;
   #tooltipTarget = null;
@@ -533,6 +479,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #skippedReplace = false;
   #itemContextMenu = null;
   #resistanceDialog = null;
+  #endSceneDialog = null;
+  #effectRefreshTimer = null;
   #hookIds = [];
   #lastStagePv = null;
   #pendingHitFeedback = null;
@@ -591,7 +539,15 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       openRest: ParagonCharacterSheet.#onOpenRest,
       toggleEffect: ParagonCharacterSheet.#onToggleEffect,
       editEffect: ParagonCharacterSheet.#onEditEffect,
+      deleteEffect: ParagonCharacterSheet.#onDeleteEffect,
+      openEffectSource: ParagonCharacterSheet.#onOpenEffectSource,
       createEffect: ParagonCharacterSheet.#onCreateEffect,
+      endSceneEffects: ParagonCharacterSheet.#onEndSceneEffects,
+      setEffectsFilter: ParagonCharacterSheet.#onSetEffectsFilter,
+      toggleEffectSection: ParagonCharacterSheet.#onToggleEffectSection,
+      toggleCombatConditions: ParagonCharacterSheet.#onToggleCombatConditions,
+      focusStageEntry: ParagonCharacterSheet.#onFocusStageEntry,
+      openActiveEffectsTab: ParagonCharacterSheet.#onOpenActiveEffectsTab,
       toggleCondition: ParagonCharacterSheet.#onToggleCondition,
       setSkillsFilter: ParagonCharacterSheet.#onSetSkillsFilter,
       toggleSkillsEdit: ParagonCharacterSheet.#onToggleSkillsEdit,
@@ -606,7 +562,6 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       toggleSpellPrepared: ParagonCharacterSheet.#onToggleSpellPrepared,
       syncSpellDC: ParagonCharacterSheet.#onSyncSpellDC,
       selectBioNote: ParagonCharacterSheet.#onSelectBioNote,
-      showStageConditions: ParagonCharacterSheet.#onShowStageConditions,
     },
   };
 
@@ -619,6 +574,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         ".paragon-col-stage",
         ".paragon-bag-viewport",
         ".paragon-combat-layout",
+        ".paragon-effects-layout",
         ".paragon-m3-layout",
         ".paragon-bio-layout",
       ],
@@ -675,6 +631,93 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       return this.position;
     }
     return super.setPosition(position);
+  }
+
+  /** Pin an actively hovered Paragon tooltip via high-precedence KeyT keybinding without stealing Foundry's Target keybind. */
+  static tryPinActiveTooltip() {
+    const activeEl = document.activeElement;
+    if (activeEl?.matches?.("input, textarea, select, [contenteditable]")) return false;
+    for (const app of foundry.applications.instances.values()) {
+      if (!(app instanceof ParagonCharacterSheet)) continue;
+      if (!app.#tooltipTarget || game.tooltip?.element !== app.#tooltipTarget) continue;
+      if (typeof game.tooltip?.lockTooltip === "function") {
+        const locked = game.tooltip.lockTooltip();
+        if (locked) app.#trackLockedTooltip(locked);
+        else app.#trackOwnLockedTooltips();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  #scheduleEffectTooltip(el, effectUuid) {
+    this.#cancelItemTooltip();
+    if (this.#itemContextMenu && ui.context === this.#itemContextMenu) return;
+    if (document.getElementById("context-menu")) return;
+    if (!effectUuid || !game.tooltip) return;
+
+    const token = ++this.#tooltipToken;
+    this.#tooltipTarget = el;
+    const directions = foundry.helpers?.interaction?.TooltipManager?.TOOLTIP_DIRECTIONS ?? {
+      UP: "UP",
+      RIGHT: "RIGHT",
+    };
+    const isStageIcon = Boolean(el.closest(".paragon-stage-statuses"));
+    const direction = isStageIcon ? directions.UP : directions.RIGHT;
+
+    this.#tooltipTimer = setTimeout(async () => {
+      this.#tooltipTimer = null;
+      if (token !== this.#tooltipToken || !el.isConnected) return;
+      const effect = await fromUuid(effectUuid);
+      if (!effect || token !== this.#tooltipToken || !el.isConnected) return;
+      const html = await buildEffectTooltipHTML(effect, this.document, { sheetId: this.id });
+      if (token !== this.#tooltipToken || !el.isConnected) return;
+      if (this.#itemContextMenu && ui.context === this.#itemContextMenu) return;
+      if (document.getElementById("context-menu")) return;
+      game.tooltip.activate(el, { html, direction, cssClass: "paragon-item-tooltip" });
+    }, 180);
+  }
+
+  #scheduleEffectsRefresh() {
+    if (this.#effectRefreshTimer) clearTimeout(this.#effectRefreshTimer);
+    this.#effectRefreshTimer = setTimeout(() => {
+      this.#effectRefreshTimer = null;
+      if (!this.rendered) return;
+      const active = document.activeElement;
+      if (this.element?.contains(active) && active?.matches?.("input, textarea, select")) {
+        active.addEventListener("blur", () => this.#scheduleEffectsRefresh(), { once: true });
+        return;
+      }
+      this.render();
+    }, 80);
+  }
+
+  async #resolveApplicableEffect(effectUuid) {
+    if (!effectUuid) return null;
+    const effect = await fromUuid(effectUuid);
+    if (!effect?.parent) return null;
+    const belongsToSheet = effect.parent.uuid === this.document.uuid
+      || effect.parent.parent?.uuid === this.document.uuid;
+    return belongsToSheet ? effect : null;
+  }
+
+  #applyFocusHighlight() {
+    const focus = this.#focusTarget;
+    if (!focus || !this.element) return;
+    this.#focusTarget = null;
+
+    let el = null;
+    if (focus.type === "status" && focus.id) {
+      el = this.element.querySelector(`.paragon-condition-pill[data-status-id="${CSS.escape(focus.id)}"]`);
+    } else if (focus.type === "effect" && focus.uuid) {
+      el = this.element.querySelector(`.paragon-effect-card[data-effect-uuid="${CSS.escape(focus.uuid)}"]`);
+    }
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.classList.remove("is-focus-pulse");
+    void el.offsetWidth;
+    el.classList.add("is-focus-pulse");
+    el.addEventListener("animationend", () => el.classList.remove("is-focus-pulse"), { once: true });
   }
 
   #cancelItemTooltip() {
@@ -809,6 +852,14 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       await this.#resistanceDialog.close();
     }
     this.#resistanceDialog = null;
+    if (this.#endSceneDialog?.rendered) {
+      await this.#endSceneDialog.close();
+    }
+    this.#endSceneDialog = null;
+    if (this.#effectRefreshTimer) {
+      clearTimeout(this.#effectRefreshTimer);
+      this.#effectRefreshTimer = null;
+    }
     for (const [hookName, hookId] of this.#hookIds) {
       Hooks.off(hookName, hookId);
     }
@@ -828,10 +879,6 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     if (this.#resizeListener) {
       window.removeEventListener("resize", this.#resizeListener);
       this.#resizeListener = null;
-    }
-    if (this.#keydownListener) {
-      window.removeEventListener("keydown", this.#keydownListener);
-      this.#keydownListener = null;
     }
     return super._onClose(options);
   }
@@ -1227,17 +1274,54 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       active: f.id === this.#inventoryFilter,
     }));
 
-    const effects = [...actor.allApplicableEffects()]
-      .map((ef) => ({
-        id: ef.id,
-        uuid: ef.uuid,
-        name: ef.name,
-        img: ef.img || "icons/svg/aura.svg",
-        disabled: Boolean(ef.disabled),
-        fromItem: ef.parent?.documentName === "Item",
-        sourceName: ef.parent?.documentName === "Item" ? ef.parent.name : null,
-      }))
-      .sort((a, b) => Number(a.disabled) - Number(b.disabled) || a.name.localeCompare(b.name, "pt-BR"));
+    // Unified single read model for Token Stage (Glance), Combat (Act), and Effects Tab (Manage)
+    const effectsModel = buildEffectsModel(actor, { editable: this.isEditable });
+    const effectsFilters = EFFECTS_FILTERS.map((f) => ({
+      ...f,
+      active: f.id === this.#effectsFilter,
+      count: f.id === "all" ? effectsModel.counts.total : effectsModel.counts[f.id] ?? 0,
+    }));
+    const effectSectionDefs = [
+      {
+        key: "active",
+        createType: "temporary",
+        title: game.i18n.localize("PARAGON.Effects.Sections.Active"),
+        emptyLabel: game.i18n.localize("PARAGON.Effects.EmptyActive"),
+      },
+      {
+        key: "onuse",
+        createType: "onuse",
+        title: game.i18n.localize("PARAGON.Effects.Sections.OnUse"),
+        emptyLabel: game.i18n.localize("PARAGON.Effects.EmptyOnUse"),
+      },
+      {
+        key: "passive",
+        createType: "passive",
+        title: game.i18n.localize("PARAGON.Effects.Sections.Passive"),
+        emptyLabel: game.i18n.localize("PARAGON.Effects.EmptyPassive"),
+      },
+      {
+        key: "inactive",
+        createType: "inactive",
+        title: game.i18n.localize("PARAGON.Effects.Sections.Inactive"),
+        emptyLabel: game.i18n.localize("PARAGON.Effects.EmptyInactive"),
+      },
+    ];
+    const effectsSections = effectSectionDefs
+      .filter((def) => this.#effectsFilter === "all" || this.#effectsFilter === def.key)
+      .map((def) => {
+        const items = effectsModel.sections[def.key] ?? [];
+        const canCollapse = this.#effectsFilter === "all";
+        const collapsed = canCollapse ? Boolean(this.#effectsCollapsed[def.key]) : false;
+        return {
+          ...def,
+          items,
+          count: items.length,
+          canCollapse,
+          collapsed,
+          showEmpty: def.key === "active" || this.#effectsFilter === def.key,
+        };
+      });
 
     // Combat Conditions (from CONFIG.statusEffects; exclude auto-managed sobrecarregado)
     const rawStatusList = Array.isArray(CONFIG.statusEffects)
@@ -1276,6 +1360,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
     const counts = {
       inventory: allInventory.length,
+      effects: effectsModel.counts.active,
       skills: Object.keys(system.pericias ?? {}).length,
       powers: actor.itemTypes.poder?.length ?? 0,
       spells: actor.itemTypes.magia?.length ?? 0,
@@ -1496,7 +1581,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     };
 
     const tokenStageEffects = Boolean(game.settings.get(MODULE_ID, SETTINGS.TOKEN_STAGE_EFFECTS));
-    const tokenStage = computeTokenStageState(actor, pv, pm, tokenStageEffects);
+    const tokenStage = computeTokenStageState(actor, pv, pm, tokenStageEffects, effectsModel);
 
     return {
       ...context,
@@ -1544,7 +1629,14 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       inventoryItems: filteredInventory,
       hiddenEquippedCount,
       emptyCells,
-      effects,
+      effectsModel,
+      effectsFilters,
+      effectsSections,
+      effectsSearch: this.#searchTerms.effects,
+      combatActiveEffects: effectsModel.sections.active,
+      sustainedEffects: effectsModel.sustainedEffects,
+      combatConditionsCollapsed: this.#combatConditionsCollapsed,
+      activeConditionCount: conditions.filter((c) => c.active).length,
       conditions,
       skillsList: filteredSkills,
       skillsFilter: this.#skillsFilter,
@@ -1780,19 +1872,38 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
   #applySearchFilter(scope) {
     if (!this.element || !scope) return;
-    const needle = (this.#searchTerms[scope] || "").trim().toLowerCase();
+    const fold = (s) => String(s ?? "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+    const needle = fold((this.#searchTerms[scope] || "").trim());
     const rows = [...this.element.querySelectorAll(`[data-search-scope="${scope}"]`)];
     let totalVisible = 0;
     for (const row of rows) {
-      const hay = (row.dataset.searchText || "").toLowerCase();
+      const hay = fold(row.dataset.searchText || "");
       const match = !needle || hay.includes(needle);
       row.hidden = !match;
       if (match) totalVisible++;
     }
     this.element.querySelectorAll(`[data-search-group="${scope}"]`).forEach((groupEl) => {
       const groupRows = [...groupEl.querySelectorAll(`[data-search-scope="${scope}"]`)];
+      const listEl = groupEl.querySelector("[data-collapsible-list]");
+      if (listEl) {
+        const effectiveCollapsed = needle ? false : listEl.dataset.collapsed === "true";
+        listEl.hidden = effectiveCollapsed;
+        const toggleBtn = groupEl.querySelector(".paragon-collapse-heading");
+        if (toggleBtn) {
+          toggleBtn.disabled = Boolean(needle);
+          toggleBtn.setAttribute("aria-expanded", String(!effectiveCollapsed));
+          const chev = toggleBtn.querySelector("i");
+          if (chev) {
+            chev.classList.toggle("fa-chevron-right", effectiveCollapsed);
+            chev.classList.toggle("fa-chevron-down", !effectiveCollapsed);
+          }
+        }
+      }
       if (!groupRows.length) {
-        groupEl.hidden = false;
+        groupEl.hidden = Boolean(needle);
         return;
       }
       const visible = groupRows.filter((r) => !r.hidden).length;
@@ -2100,6 +2211,25 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     });
     this.#hookIds.push(["updateActor", updId]);
 
+    // Foundry already re-renders the actor sheet for direct actor.effects; only watch item-owned transferred effects
+    const isItemEffectOfActor = (ef) => (
+      ef?.parent?.documentName === "Item" && ef.parent.parent?.uuid === this.document.uuid
+    );
+    for (const hookName of ["createActiveEffect", "updateActiveEffect", "deleteActiveEffect"]) {
+      const id = Hooks.on(hookName, (ef) => {
+        if (isItemEffectOfActor(ef)) this.#scheduleEffectsRefresh();
+      });
+      this.#hookIds.push([hookName, id]);
+    }
+    const combatHookId = Hooks.on("updateCombat", (combat) => {
+      const hasActor = combat?.combatants?.some((c) => c.actor?.uuid === this.document.uuid);
+      if (!hasActor) return;
+      if (buildEffectsModel(this.document, { editable: this.isEditable }).hasTimedEffects) {
+        this.#scheduleEffectsRefresh();
+      }
+    });
+    this.#hookIds.push(["updateCombat", combatHookId]);
+
     const ContextMenuCls = foundry.applications?.ux?.ContextMenu?.implementation
       ?? foundry.applications?.ux?.ContextMenu;
     if (ContextMenuCls && this.element) {
@@ -2134,22 +2264,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       window.addEventListener("resize", this.#resizeListener);
     }
 
-    if (!this.#keydownListener) {
-      this.#keydownListener = (ev) => {
-        if (ev.key?.toLowerCase() !== "t" || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
-        if (ev.target?.matches?.("input, textarea, select, [contenteditable]")) return;
-        if (!this.#tooltipTarget || game.tooltip?.element !== this.#tooltipTarget) return;
-        if (typeof game.tooltip?.lockTooltip === "function") {
-          ev.preventDefault();
-          const locked = game.tooltip.lockTooltip();
-          if (locked) this.#trackLockedTooltip(locked);
-          else this.#trackOwnLockedTooltips();
-        }
-      };
-      window.addEventListener("keydown", this.#keydownListener);
-    }
-
-    // Live search filters for Skills, Powers, and Spells (updates DOM in-place without losing focus)
+    // Live search filters for Skills, Powers, Spells, and Effects (updates DOM in-place without losing focus)
     this.element.querySelectorAll("input[data-paragon-search]").forEach((input) => {
       const scope = input.dataset.paragonSearch;
       if (scope) this.#applySearchFilter(scope);
@@ -2159,6 +2274,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         this.#applySearchFilter(scope);
       });
     });
+
+    this.#applyFocusHighlight();
 
     // ProseMirror editors cancel synchronous close until persistence succeeds, keeping drafts open on failure
     this.element.querySelectorAll("prose-mirror[name]").forEach((pm) => {
@@ -2202,7 +2319,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       });
     }
 
-    // Rich CRPG hover tooltip (exempt middle-click pointerdown so Foundry's native lock works)
+    // Rich CRPG hover tooltip for items & effects (middle-click pins via Foundry's lockTooltip)
     this.element.querySelectorAll("[data-paragon-tooltip='item'][data-item-id]").forEach((el) => {
       el.addEventListener("pointerenter", (ev) => {
         if (ev.buttons !== 0) return;
@@ -2217,6 +2334,31 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         if (ev.button === 1) this.#trackOwnLockedTooltips();
       });
       el.addEventListener("dragstart", () => this.#cancelItemTooltip());
+    });
+
+    this.element.querySelectorAll("[data-paragon-tooltip='effect'][data-effect-uuid]").forEach((el) => {
+      el.addEventListener("pointerenter", (ev) => {
+        if (ev.buttons !== 0) return;
+        this.#scheduleEffectTooltip(el, el.dataset.effectUuid);
+      });
+      el.addEventListener("pointerleave", () => this.#cancelItemTooltip());
+      el.addEventListener("pointerdown", (ev) => {
+        if (ev.button === 1) return;
+        this.#cancelItemTooltip();
+      });
+      el.addEventListener("pointerup", (ev) => {
+        if (ev.button === 1) this.#trackOwnLockedTooltips();
+      });
+    });
+
+    // Right-click on "+ Novo Efeito" opens the direct native ActiveEffect sheet instead of the wizard
+    this.element.querySelectorAll("[data-action='createEffect']").forEach((btn) => {
+      btn.addEventListener("contextmenu", async (ev) => {
+        if (!this.isEditable) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        await openActiveEffectWizard(this.document, btn.dataset.effectType || "temporary", { directSheet: true });
+      });
     });
 
     // Drag start/end on draggable items highlights eligible Paper Doll slots
@@ -2937,28 +3079,180 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   static async #onToggleEffect(event, target) {
     if (!this.isEditable) return;
     const effectUuid = target.closest("[data-effect-uuid]")?.dataset.effectUuid;
-    const effect = effectUuid ? await fromUuid(effectUuid) : null;
-    if (!effect || !effect.isOwner) return;
-    await effect.update({ disabled: !effect.disabled });
+    const effect = await this.#resolveApplicableEffect(effectUuid);
+    if (!effect || effect.isSuppressed || !effect.parent?.isOwner) return;
+    if (effect.system?.onuse) {
+      await effect.update({ "system.abilityUse.automatic": !effect.system?.abilityUse?.automatic });
+    } else {
+      await effect.update({ disabled: !effect.disabled });
+    }
   }
 
   static async #onEditEffect(event, target) {
+    if (!this.isEditable) return;
     const effectUuid = target.closest("[data-effect-uuid]")?.dataset.effectUuid;
-    const effect = effectUuid ? await fromUuid(effectUuid) : null;
-    effect?.sheet?.render(true);
+    const effect = await this.#resolveApplicableEffect(effectUuid);
+    if (!effect || !effect.parent?.isOwner) return;
+    effect.sheet?.render(true);
   }
 
-  static async #onCreateEffect() {
+  static async #onDeleteEffect(event, target) {
     if (!this.isEditable) return;
-    const [created] = await this.document.createEmbeddedDocuments("ActiveEffect", [
-      {
-        name: game.i18n.localize("PARAGON.Effects.NewName"),
-        img: "icons/svg/aura.svg",
-        origin: this.document.uuid,
-        disabled: false,
+    const effectUuid = target.closest("[data-effect-uuid]")?.dataset.effectUuid;
+    const effect = await this.#resolveApplicableEffect(effectUuid);
+    if (!effect || effect.parent?.uuid !== this.document.uuid || !effect.parent?.isOwner) return;
+    if (typeof effect.deleteDialog === "function") {
+      await effect.deleteDialog();
+    } else {
+      await effect.delete();
+    }
+  }
+
+  static async #onOpenEffectSource(event, target) {
+    const effectUuid = target.closest("[data-effect-uuid]")?.dataset.effectUuid;
+    const effect = await this.#resolveApplicableEffect(effectUuid);
+    if (!effect?.parent || effect.parent.documentName !== "Item") return;
+    effect.parent.sheet?.render(true);
+  }
+
+  static async #onCreateEffect(event, target) {
+    if (!this.isEditable) return;
+    const sectionType = target?.dataset?.effectType || "temporary";
+    await openActiveEffectWizard(this.document, sectionType);
+  }
+
+  static #onSetEffectsFilter(event, target) {
+    const filter = target?.dataset?.filter;
+    if (!filter || filter === this.#effectsFilter) return;
+    this.#effectsFilter = filter;
+    this.render();
+  }
+
+  static #onToggleEffectSection(event, target) {
+    if ((this.#searchTerms.effects || "").trim()) return;
+    const section = target?.dataset?.section;
+    if (!section || !Object.hasOwn(this.#effectsCollapsed, section)) return;
+    this.#effectsCollapsed[section] = !this.#effectsCollapsed[section];
+    this.render();
+  }
+
+  static #onToggleCombatConditions() {
+    this.#combatConditionsCollapsed = !this.#combatConditionsCollapsed;
+    this.render();
+  }
+
+  static async #onFocusStageEntry(event, target) {
+    const navType = target?.dataset?.navType;
+    const navId = target?.dataset?.navId;
+    if (!navType || !navId) return;
+
+    if (navType === "status") {
+      this.#combatConditionsCollapsed = false;
+      this.#focusTarget = { type: "status", id: navId };
+      this.#activeTab = "combat";
+      this.render();
+      return;
+    }
+
+    if (navType === "effect") {
+      this.#searchTerms.effects = "";
+      this.#effectsFilter = "all";
+      this.#effectsCollapsed.active = false;
+      this.#effectsCollapsed.onuse = false;
+      this.#effectsCollapsed.passive = false;
+      this.#effectsCollapsed.inactive = false;
+      this.#focusTarget = { type: "effect", uuid: navId };
+      this.#activeTab = "effects";
+      this.render();
+    }
+  }
+
+  static #onOpenActiveEffectsTab(event, target) {
+    if (target?.dataset?.overflowTarget === "combat") {
+      this.#combatConditionsCollapsed = false;
+      this.#activeTab = "combat";
+      this.render();
+      return;
+    }
+    this.#searchTerms.effects = "";
+    this.#effectsFilter = "active";
+    this.#effectsCollapsed.active = false;
+    this.#activeTab = "effects";
+    this.render();
+  }
+
+  static async #onEndSceneEffects() {
+    if (!this.isEditable) return;
+    if (this.#endSceneDialog?.rendered) {
+      this.#endSceneDialog.bringToFront();
+      return;
+    }
+
+    const model = buildEffectsModel(this.document, { editable: this.isEditable });
+    const list = model.sceneEndActorEffects;
+    if (!list.length) {
+      ui.notifications?.info(game.i18n.localize("PARAGON.Effects.EndSceneNone"));
+      return;
+    }
+
+    const DialogV2 = foundry.applications?.api?.DialogV2;
+    if (!DialogV2) return;
+
+    const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
+    const itemsHTML = list
+      .map((ef) => `<li><img src="${esc(ef.img)}" alt="" /><span>${esc(ef.name)}</span></li>`)
+      .join("");
+    const itemNoteHTML = model.sceneEndItemEffectCount > 0
+      ? `<p class="paragon-end-scene-note">${esc(game.i18n.format("PARAGON.Effects.EndSceneItemNote", { count: model.sceneEndItemEffectCount }))}</p>`
+      : "";
+
+    const content = `<div class="paragon-end-scene-dialog">
+      <p>${esc(game.i18n.localize("PARAGON.Effects.EndScenePrompt"))}</p>
+      <ul class="paragon-end-scene-list">${itemsHTML}</ul>
+      ${itemNoteHTML}
+    </div>`;
+
+    const candidateUuids = list.map((ef) => ef.uuid);
+    let confirmed = false;
+    const dialog = new DialogV2({
+      window: {
+        title: game.i18n.localize("PARAGON.Effects.EndSceneTitle"),
+        icon: "fa-solid fa-hourglass-end",
       },
-    ]);
-    created?.sheet?.render(true);
+      classes: ["paragon-dialog"],
+      content,
+      buttons: [
+        {
+          action: "confirm",
+          label: game.i18n.localize("PARAGON.Effects.EndSceneConfirm"),
+          default: true,
+          callback: async () => {
+            if (confirmed) return;
+            confirmed = true;
+            const idsToDelete = [];
+            for (const uuid of candidateUuids) {
+              const live = await this.#resolveApplicableEffect(uuid);
+              if (isSceneEndActorEffect(live, this.document)) {
+                idsToDelete.push(live.id);
+              }
+            }
+            if (idsToDelete.length) {
+              await this.document.deleteEmbeddedDocuments("ActiveEffect", idsToDelete);
+            }
+          },
+        },
+        {
+          action: "cancel",
+          label: game.i18n.localize("PARAGON.Actions.Cancel"),
+        },
+      ],
+    });
+
+    this.#endSceneDialog = dialog;
+    dialog.addEventListener("close", () => {
+      if (this.#endSceneDialog === dialog) this.#endSceneDialog = null;
+    }, { once: true });
+    dialog.render(true);
   }
 
   static async #onToggleCondition(event, target) {
@@ -3123,22 +3417,5 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       "system.resistencia.atributo": castAttr,
     }));
     if (updates.length) await this.document.updateEmbeddedDocuments("Item", updates);
-  }
-
-  static #onShowStageConditions(event, target) {
-    const label = target?.getAttribute("aria-label") || "";
-    if (!label) return;
-    if (typeof game.tooltip?.activate === "function") {
-      const escaped = typeof foundry?.utils?.escapeHTML === "function"
-        ? foundry.utils.escapeHTML(label)
-        : label;
-      game.tooltip.activate(target, { text: escaped, direction: "UP" });
-      if (typeof game.tooltip?.lockTooltip === "function") {
-        const locked = game.tooltip.lockTooltip();
-        if (locked) this.#trackLockedTooltip(locked);
-      }
-    } else {
-      ui.notifications?.info(label);
-    }
   }
 }

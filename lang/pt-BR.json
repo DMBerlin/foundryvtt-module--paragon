@@ -21,6 +21,10 @@
       "ToggleSheet": {
         "Name": "Abrir/fechar ficha Paragon",
         "Hint": "Abre ou fecha a ficha Paragon do seu personagem vinculado (ou do token selecionado). Padrão: Alt+C."
+      },
+      "PinTooltip": {
+        "Name": "Fixar tooltip do Paragon",
+        "Hint": "Fixa o tooltip de item ou efeito atualmente sob o cursor sem interferir no atalho de Alvo do Foundry. Padrão: T."
       }
     },
     "Notifications": {
@@ -134,6 +138,7 @@
     "Tabs": {
       "Inventory": "Inventário",
       "Combat": "Combate",
+      "Effects": "Efeitos",
       "Skills": "Perícias",
       "Powers": "Poderes",
       "Spells": "Grimório",
@@ -155,9 +160,60 @@
       "FromItem": "Item"
     },
     "Effects": {
-      "NewName": "Novo Efeito"
+      "NewName": "Novo Efeito",
+      "Unnamed": "Efeito sem nome",
+      "Search": "Buscar efeito, origem ou modificador...",
+      "ActiveStripTitle": "Efeitos Ativos na Cena",
+      "ManageAll": "Gerenciar Efeitos",
+      "SustainedReminder": "Sustentada",
+      "SustainedReminderHint": "Você possui efeitos sustentados ativos — lembre-se de pagar o custo de PM no início do turno.",
+      "CreateHint": "Clique: Assistente de Efeitos T20 · Botão direito: ficha direta",
+      "AlwaysApply": "Sempre Aplicar",
+      "AlwaysApplyHint": "Quando marcado, aplica automaticamente nas rolagens elegíveis; desmarcado continua disponível no diálogo de rolagem.",
+      "Enable": "Ativar efeito",
+      "Disable": "Desativar efeito",
+      "OpenSource": "Abrir item de origem",
+      "StatusLabel": "Estado",
+      "TagTemp": "Temporário",
+      "DurationScene": "Cena",
+      "DurationSustained": "Sustentada",
+      "TooltipPinHint": "Clique do meio ou pressione T para fixar",
+      "NoMatch": "Nenhum efeito corresponde à busca.",
+      "EmptyActive": "Nenhum efeito ativo no momento.",
+      "EmptyOnUse": "Nenhum efeito de uso configurado.",
+      "EmptyPassive": "Nenhum efeito passivo permanente.",
+      "EmptyInactive": "Nenhum efeito inativo ou suprimido.",
+      "EndScene": "Fim de Cena",
+      "EndSceneHint": "Remove efeitos diretos do ator com duração de Cena explícita",
+      "EndSceneTitle": "Encerrar Efeitos de Cena",
+      "EndScenePrompt": "Os seguintes efeitos de Cena deste personagem serão removidos:",
+      "EndSceneConfirm": "Remover Efeitos de Cena",
+      "EndSceneNone": "Nenhum efeito direto de Cena para remover.",
+      "EndSceneItemNote": "Atenção: há {count} efeito(s) de Cena vindos de itens que não são removidos automaticamente e precisam de ajuste manual no item.",
+      "Filters": {
+        "All": "Todos",
+        "Active": "Ativos",
+        "OnUse": "Uso",
+        "Passive": "Passivos",
+        "Inactive": "Inativos"
+      },
+      "Sections": {
+        "Active": "Ativos & Temporários",
+        "OnUse": "Efeitos de Uso (OnUse)",
+        "Passive": "Passivos Permanentes",
+        "Inactive": "Inativos & Suprimidos"
+      },
+      "Category": {
+        "temporary": "Temporário",
+        "onuse": "Efeito de Uso",
+        "onuseTemp": "Uso Temporário",
+        "passive": "Passivo",
+        "inactive": "Inativo",
+        "suppressed": "Suprimido"
+      }
     },
     "Skills": {
+      "Trained": "Treinado",
       "Search": "Buscar perícia...",
       "All": "Todas",
       "TrainedOnly": "Treinadas",

@@ -83,6 +83,14 @@ Hooks.once("init", () => {
     onDown: () => toggleOwnCharacterSheet(),
   });
 
+  game.keybindings.register(MODULE_ID, "pinTooltip", {
+    name: "PARAGON.Keybindings.PinTooltip.Name",
+    hint: "PARAGON.Keybindings.PinTooltip.Hint",
+    editable: [{ key: "KeyT" }],
+    precedence: CONST.KEYBINDING_PRECEDENCE.PRIORITY,
+    onDown: () => ParagonCharacterSheet.tryPinActiveTooltip(),
+  });
+
   foundry.documents.collections.Actors.registerSheet(MODULE_ID, ParagonCharacterSheet, {
     types: ["character"],
     makeDefault: false,
