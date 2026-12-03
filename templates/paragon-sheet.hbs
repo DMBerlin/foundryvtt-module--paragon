@@ -412,14 +412,21 @@
               </div>
               <span class="paragon-hit-float" aria-hidden="true"></span>
               {{#if (and tokenStage.enabled tokenStage.statusIcons.length)}}
-                <div class="paragon-stage-statuses" aria-label="{{localize 'PARAGON.PaperDoll.ActiveConditions'}}">
+                <div class="paragon-stage-statuses" role="group" aria-label="{{localize 'PARAGON.PaperDoll.ActiveConditions'}}">
                   {{#each tokenStage.statusIcons as |st|}}
-                    <span class="paragon-stage-status" data-tooltip="{{st.label}}" data-tooltip-direction="UP" aria-label="{{st.label}}">
-                      <img src="{{st.img}}" alt="{{st.label}}" draggable="false" />
+                    <span class="paragon-stage-status" role="img" data-tooltip="{{st.tooltip}}" data-tooltip-direction="UP" aria-label="{{st.label}}">
+                      <img src="{{st.img}}" alt="" draggable="false" />
                     </span>
                   {{/each}}
                   {{#if tokenStage.extraStatusCount}}
-                    <span class="paragon-stage-status-more" data-tooltip="{{tokenStage.extraStatusTooltip}}" data-tooltip-direction="UP" aria-label="{{tokenStage.extraStatusTooltip}}">+{{tokenStage.extraStatusCount}}</span>
+                    <button
+                      type="button"
+                      class="paragon-stage-status-more"
+                      data-action="showStageConditions"
+                      data-tooltip="{{tokenStage.extraStatusTooltip}}"
+                      data-tooltip-direction="UP"
+                      aria-label="{{tokenStage.extraStatusLabel}}"
+                    >+{{tokenStage.extraStatusCount}}</button>
                   {{/if}}
                 </div>
               {{/if}}

@@ -296,6 +296,7 @@ function computeTokenStageState(actor, pv, pm, enabled) {
       bloodVariant: 0,
       statusIcons: [],
       extraStatusCount: 0,
+      extraStatusLabel: "",
       extraStatusTooltip: "",
     };
   }
@@ -345,14 +346,19 @@ function computeTokenStageState(actor, pv, pm, enabled) {
   for (const st of statusList) {
     if (st?.id) statusMap.set(st.id, st);
   }
+  const escapeText = (val) => (typeof foundry?.utils?.escapeHTML === "function"
+    ? foundry.utils.escapeHTML(String(val ?? ""))
+    : String(val ?? ""));
   const activeIcons = [];
   for (const id of statuses) {
     if (id === "sobrecarregado") continue;
     const cfg = statusMap.get(id);
     if (!cfg) continue;
+    const label = game.i18n.localize(cfg.name || cfg.label || id);
     activeIcons.push({
       id,
-      label: game.i18n.localize(cfg.name || cfg.label || id),
+      label,
+      tooltip: escapeText(label),
       img: cfg.img || cfg.icon || "icons/svg/aura.svg",
     });
   }
@@ -361,7 +367,8 @@ function computeTokenStageState(actor, pv, pm, enabled) {
   const statusIcons = activeIcons.slice(0, MAX_STAGE_ICONS);
   const extraStatuses = activeIcons.slice(MAX_STAGE_ICONS);
   const extraStatusCount = extraStatuses.length;
-  const extraStatusTooltip = extraStatuses.map((st) => st.label).join(", ");
+  const extraStatusLabel = extraStatuses.map((st) => st.label).join(", ");
+  const extraStatusTooltip = escapeText(extraStatusLabel);
 
   return {
     enabled: true,
@@ -372,6 +379,7 @@ function computeTokenStageState(actor, pv, pm, enabled) {
     bloodVariant: hashSeed(actor.id) % 3,
     statusIcons,
     extraStatusCount,
+    extraStatusLabel,
     extraStatusTooltip,
   };
 }
@@ -566,6 +574,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       toggleSpellPrepared: ParagonCharacterSheet.#onToggleSpellPrepared,
       syncSpellDC: ParagonCharacterSheet.#onSyncSpellDC,
       selectBioNote: ParagonCharacterSheet.#onSelectBioNote,
+      showStageConditions: ParagonCharacterSheet.#onShowStageConditions,
     },
   };
 
@@ -3082,5 +3091,22 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       "system.resistencia.atributo": castAttr,
     }));
     if (updates.length) await this.document.updateEmbeddedDocuments("Item", updates);
+  }
+
+  static #onShowStageConditions(event, target) {
+    const label = target?.getAttribute("aria-label") || "";
+    if (!label) return;
+    if (typeof game.tooltip?.activate === "function") {
+      const escaped = typeof foundry?.utils?.escapeHTML === "function"
+        ? foundry.utils.escapeHTML(label)
+        : label;
+      game.tooltip.activate(target, { text: escaped, direction: "UP" });
+      if (typeof game.tooltip?.lockTooltip === "function") {
+        const locked = game.tooltip.lockTooltip();
+        if (locked) this.#trackLockedTooltip(locked);
+      }
+    } else {
+      ui.notifications?.info(label);
+    }
   }
 }

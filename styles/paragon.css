@@ -1375,10 +1375,15 @@
 
 .paragon-stage-status-more {
   width: auto;
+  min-width: 22px;
+  min-height: 22px;
+  margin: 0;
   padding: 0 0.32rem;
   font-size: 0.68rem;
   font-weight: 700;
+  line-height: 1;
   color: var(--pg-accent);
+  cursor: pointer;
 }
 
 .paragon-app.minimized .paragon-token-cell::after {
@@ -1397,6 +1402,11 @@
 
   .paragon-token-shake-wrap.is-hit-shake {
     animation: none;
+  }
+
+  .paragon-stage-status:hover,
+  .paragon-stage-status-more:hover {
+    transform: none;
   }
 
   .paragon-hit-float.is-playing {

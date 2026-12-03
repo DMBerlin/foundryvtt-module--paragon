@@ -14,7 +14,7 @@
       },
       "TokenStageEffects": {
         "Name": "Efeitos visuais de estado no palco do token",
-        "Hint": "Reflete PV (ferimentos, pulso crítico, tremor e número de dano/cura), PM (luminosidade da grade) e condições ativas no palco do token."
+        "Hint": "Reflete PV (ferimentos, pulso crítico, tremor e número de dano/cura), PM (dessaturação do token) e condições ativas no palco do token."
       }
     },
     "Keybindings": {
