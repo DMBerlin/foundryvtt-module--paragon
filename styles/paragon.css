@@ -1086,60 +1086,22 @@
   );
 }
 
-/* HP Channel: Restrained deterministic SVG blood stains under token footprint */
+/* HP Channel: Dynamic proportional SVG blood splatters layered above token, following shake, scale, and footprint */
 .paragon-blood-layer {
   position: absolute;
-  width: calc(var(--pg-grid-cell) * var(--pg-token-max-span) * 1.65);
-  height: calc(var(--pg-grid-cell) * var(--pg-token-max-span) * 1.65);
-  z-index: 1;
+  inset: -14%;
+  width: 128%;
+  height: 128%;
+  z-index: 3;
   pointer-events: none;
-  fill: #6e1214;
+  overflow: hidden;
+  transform: scale(clamp(0.55, var(--pg-token-scale), 1.35));
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
+  transition: opacity 240ms ease;
 }
 
-.paragon-token-stage[data-blood-variant="1"] .paragon-blood-layer {
-  transform: rotate(90deg) scaleX(-1);
-}
-
-.paragon-token-stage[data-blood-variant="2"] .paragon-blood-layer {
-  transform: rotate(210deg);
-}
-
-.paragon-blood-mid,
-.paragon-blood-heavy,
-.paragon-blood-pool {
-  opacity: 0;
-  transition: opacity 260ms ease;
-}
-
-.paragon-token-stage[data-stage-effects="on"][data-hp-tier="bloodied"] .paragon-blood-mid {
-  opacity: 0.52;
-}
-
-.paragon-token-stage[data-stage-effects="on"][data-hp-tier="critical"] .paragon-blood-mid {
-  opacity: 0.68;
-}
-
-.paragon-token-stage[data-stage-effects="on"][data-hp-tier="critical"] .paragon-blood-heavy {
-  opacity: 0.62;
-}
-
-.paragon-token-stage[data-stage-effects="on"][data-hp-tier="dying"] .paragon-blood-mid,
-.paragon-token-stage[data-stage-effects="on"][data-hp-tier="dead"] .paragon-blood-mid {
-  opacity: 0.72;
-}
-
-.paragon-token-stage[data-stage-effects="on"][data-hp-tier="dying"] .paragon-blood-heavy,
-.paragon-token-stage[data-stage-effects="on"][data-hp-tier="dead"] .paragon-blood-heavy {
-  opacity: 0.7;
-}
-
-.paragon-token-stage[data-stage-effects="on"][data-hp-tier="dying"] .paragon-blood-pool {
-  opacity: 0.56;
-}
-
-.paragon-token-stage[data-stage-effects="on"][data-hp-tier="dead"] .paragon-blood-pool {
-  opacity: 0.66;
-  fill: #4b0d10;
+.paragon-token-stage[data-stage-effects="on"][data-token-filter="invisible"] .paragon-blood-layer {
+  opacity: 0.36;
 }
 
 .paragon-token-cell {
@@ -1283,7 +1245,7 @@
 /* Floating damage / heal number echo */
 .paragon-hit-float {
   position: absolute;
-  z-index: 4;
+  z-index: 5;
   top: 42%;
   left: 50%;
   transform: translate(-50%, -50%);
@@ -1333,7 +1295,7 @@
   bottom: 0.45rem;
   left: 0.5rem;
   right: 0.5rem;
-  z-index: 3;
+  z-index: 4;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3090,10 +3052,7 @@
 
 .paragon-prosemirror.active {
   min-height: clamp(250px, 42vh, 420px);
-}
-
-.paragon-prosemirror.active:focus-within {
-  border-color: var(--pg-accent);
+  border-color: var(--pg-border-strong);
 }
 
 .paragon-prosemirror.paragon-bio-readonly {
@@ -3115,10 +3074,19 @@
   color: var(--pg-text-prose);
 }
 
+.paragon-prosemirror:focus,
+.paragon-prosemirror:focus-visible,
 .paragon-prosemirror .editor-content:focus,
-.paragon-prosemirror .editor-content:focus-visible {
+.paragon-prosemirror .editor-content:focus-visible,
+.paragon-prosemirror .ProseMirror:focus,
+.paragon-prosemirror .ProseMirror:focus-visible {
   outline: none;
   box-shadow: none;
+}
+
+.paragon-prosemirror.active .ProseMirror:focus-visible {
+  box-shadow: inset 0 0 0 1px rgba(243, 215, 150, 0.36);
+  background: rgba(243, 215, 150, 0.025);
 }
 
 .paragon-prosemirror .editor-content p {
@@ -3193,14 +3161,18 @@
 }
 
 .paragon-prosemirror menu > button:focus,
-.paragon-prosemirror menu > button:focus-visible,
 .paragon-prosemirror menu > li > button:focus,
-.paragon-prosemirror menu > li > button:focus-visible,
-.paragon-prosemirror menu .pm-dropdown > button:focus,
-.paragon-prosemirror menu .pm-dropdown > button:focus-visible {
+.paragon-prosemirror menu .pm-dropdown > button:focus {
   outline: none;
   box-shadow: none;
-  border-color: var(--pg-border-strong);
+}
+
+.paragon-prosemirror menu > button:focus-visible,
+.paragon-prosemirror menu > li > button:focus-visible,
+.paragon-prosemirror menu .pm-dropdown > button:focus-visible {
+  outline: none;
+  border-color: var(--pg-accent);
+  box-shadow: 0 0 0 1px var(--pg-accent);
 }
 
 .paragon-prosemirror:not(.active) button.toggle {

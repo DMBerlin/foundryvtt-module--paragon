@@ -289,13 +289,82 @@ function hashSeed(str) {
   return Math.abs(h);
 }
 
+function createSeededRng(seed) {
+  let a = (Number(seed) || 1) >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const BLOOD_STAIN_SHAPES = [
+  "M-8,-4 C-5,-11 6,-10 10,-3 C13,3 9,10 1,11 C-7,11 -12,4 -8,-4 Z M13,-8 A2.5,2.5 0 1,0 13,-3 A2.5,2.5 0 1,0 13,-8 Z M-12,7 A1.8,1.8 0 1,0 -12,10.6 A1.8,1.8 0 1,0 -12,7 Z",
+  "M-11,-2 C-8,-8 -1,-12 5,-7 C9,-4 14,-5 12,2 C10,8 2,11 -5,8 C-11,6 -13,2 -11,-2 Z M-15,-6 A2,2 0 1,0 -15,-2 A2,2 0 1,0 -15,-6 Z M16,6 A2.2,2.2 0 1,0 16,10.4 A2.2,2.2 0 1,0 16,6 Z",
+  "M-6,-10 C0,-12 7,-6 6,2 C5,9 -1,13 -7,9 C-11,6 -11,-8 -6,-10 Z M10,-11 A1.9,1.9 0 1,0 10,-7.2 A1.9,1.9 0 1,0 10,-11 Z M11,5 A2.8,2.8 0 1,0 11,10.6 A2.8,2.8 0 1,0 11,5 Z",
+  "M-12,0 C-10,-6 -4,-9 2,-8 C8,-7 13,-2 11,4 C9,9 1,10 -5,8 C-10,6 -13,4 -12,0 Z M15,-3 A1.6,1.6 0 1,0 15,0.2 A1.6,1.6 0 1,0 15,-3 Z M-16,4 A2.3,2.3 0 1,0 -16,8.6 A2.3,2.3 0 1,0 -16,4 Z M2,-13 A1.7,1.7 0 1,0 2,-9.6 A1.7,1.7 0 1,0 2,-13 Z",
+  "M-5,-5 C-2,-9 5,-8 7,-2 C9,4 4,9 -2,8 C-7,7 -8,-1 -5,-5 Z M11,-5 A1.5,1.5 0 1,0 11,-2 A1.5,1.5 0 1,0 11,-5 Z M-9,8 A2,2 0 1,0 -9,12 A2,2 0 1,0 -9,8 Z M6,9 A1.4,1.4 0 1,0 6,11.8 A1.4,1.4 0 1,0 6,9 Z",
+  "M-14,-4 C-10,-13 4,-15 13,-7 C18,-1 15,11 4,14 C-7,16 -17,8 -14,-4 Z M18,-9 A2.6,2.6 0 1,0 18,-3.8 A2.6,2.6 0 1,0 18,-9 Z M-18,9 A2.2,2.2 0 1,0 -18,13.4 A2.2,2.2 0 1,0 -18,9 Z",
+];
+
+const BLOOD_STAIN_PALETTE = ["#7e1116", "#6a0d12", "#8d171c", "#54090e"];
+
+/**
+ * Generate organic blood splatters over the token (and slightly past cell borders),
+ * scaling count, size, and opacity proportionally to HP lost while staying stable
+ * across unrelated re-renders via a session-randomized seed.
+ */
+function buildDynamicBloodStains(seed, damageRatio, isDead, gridSpanX = 1, gridSpanY = 1) {
+  const spanX = Math.max(1, Number(gridSpanX) || 1);
+  const spanY = Math.max(1, Number(gridSpanY) || 1);
+  const vbW = Math.round(spanX * 140);
+  const vbH = Math.round(spanY * 140);
+  const viewBox = `0 0 ${vbW} ${vbH}`;
+  if (!(damageRatio > 0)) return { viewBox, stains: [] };
+
+  const rng = createSeededRng(seed);
+  const maxStains = 13;
+  const count = Math.max(1, Math.min(maxStains, Math.ceil(damageRatio * maxStains)));
+  const cx = vbW / 2;
+  const cy = vbH / 2;
+  const sizeFactor = Math.min(vbW, vbH) / 140;
+  const stains = [];
+
+  for (let i = 0; i < count; i++) {
+    const shapeIdx = Math.floor(rng() * BLOOD_STAIN_SHAPES.length);
+    const colorIdx = Math.floor(rng() * BLOOD_STAIN_PALETTE.length);
+    const angle = rng() * Math.PI * 2;
+    const rot = (rng() * 360).toFixed(1);
+    const scaleNum = (0.46 + rng() * 0.56 + damageRatio * 0.44) * sizeFactor;
+    // Maximum radial extent across BLOOD_STAIN_SHAPES is <= 25 SVG units, so padding by 25 * scale guarantees zero edge slicing at any rotation
+    const pad = Math.min(cx - 2, cy - 2, Math.ceil(25 * scaleNum));
+    const maxFrac = i < 3 ? 0.3 : 0.38;
+    const maxRx = Math.max(0, Math.min(maxFrac * vbW, cx - pad));
+    const maxRy = Math.max(0, Math.min(maxFrac * vbH, cy - pad));
+    const radialFrac = 0.08 + Math.sqrt(rng()) * 0.92;
+    const x = (cx + Math.cos(angle) * radialFrac * maxRx).toFixed(1);
+    const y = (cy + Math.sin(angle) * radialFrac * maxRy).toFixed(1);
+    const scale = scaleNum.toFixed(2);
+    const opacity = Math.min(0.84, 0.4 + damageRatio * 0.34 + rng() * 0.1).toFixed(2);
+    const fill = isDead ? "#4a080c" : BLOOD_STAIN_PALETTE[colorIdx];
+    stains.push({
+      d: BLOOD_STAIN_SHAPES[shapeIdx],
+      transform: `translate(${x} ${y}) rotate(${rot}) scale(${scale})`,
+      fill,
+      opacity,
+    });
+  }
+  return { viewBox, stains };
+}
+
 /**
  * Compute 3-channel dynamic visual state for the Virtual Grid Token Stage:
- * - HP channel: floor blood stains, cell border urgency, arch vignette (respecting T20 negative dying range).
+ * - HP channel: dynamic blood splatters over token/border, cell border urgency, arch vignette (respecting T20 negative dying range).
  * - PM channel: progressive token saturation loss as mana drains (neutral when pm.max <= 0).
  * - Conditions & Effects channel: single dominant token filter by strict precedence + Glance rail from shared effects model.
  */
-function computeTokenStageState(actor, pv, pm, enabled, effectsModel) {
+function computeTokenStageState(actor, pv, pm, enabled, effectsModel, bloodSeed = 1, gridSpanX = 1, gridSpanY = 1) {
   if (!enabled) {
     return {
       enabled: false,
@@ -303,7 +372,8 @@ function computeTokenStageState(actor, pv, pm, enabled, effectsModel) {
       pmTier: "neutral",
       hasTempPv: false,
       tokenFilter: "none",
-      bloodVariant: 0,
+      bloodViewBox: "0 0 140 140",
+      bloodStains: [],
       statusIcons: [],
       extraStatusCount: 0,
       extraStatusLabel: "",
@@ -317,6 +387,9 @@ function computeTokenStageState(actor, pv, pm, enabled, effectsModel) {
 
   // `morto` is the sole authority for "dead"; T20 clamps pv.value to pv.min without auto-applying `morto`
   const isDead = Boolean(statuses.has("morto"));
+  const missingHp = pvMax > 0 ? Math.max(0, pvMax - pvVal) : 0;
+  const damageRatio = isDead ? 1 : pvMax > 0 ? Math.min(1, missingHp / pvMax) : 0;
+
   let hpTier = "healthy";
   if (isDead) {
     hpTier = "dead";
@@ -349,6 +422,14 @@ function computeTokenStageState(actor, pv, pm, enabled, effectsModel) {
   else if (statuses.has("invisivel")) tokenFilter = "invisible";
 
   const glance = buildStageGlanceEntries(actor, effectsModel);
+  const combinedSeed = (hashSeed(actor.id) ^ (Number(bloodSeed) || 1)) >>> 0;
+  const { viewBox: bloodViewBox, stains: bloodStains } = buildDynamicBloodStains(
+    combinedSeed,
+    damageRatio,
+    isDead,
+    gridSpanX,
+    gridSpanY,
+  );
 
   return {
     enabled: true,
@@ -356,7 +437,8 @@ function computeTokenStageState(actor, pv, pm, enabled, effectsModel) {
     pmTier,
     hasTempPv: (Number(pv?.temp) || 0) > 0,
     tokenFilter,
-    bloodVariant: hashSeed(actor.id) % 3,
+    bloodViewBox,
+    bloodStains,
     ...glance,
   };
 }
@@ -495,6 +577,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #hookIds = [];
   #lastStagePv = null;
   #pendingHitFeedback = null;
+  #bloodRandomSeed = Math.floor(Math.random() * 0x7fffffff) || 1;
+  #wasUninjured = true;
 
   static DEFAULT_OPTIONS = {
     id: "paragon-sheet-{id}",
@@ -538,6 +622,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       rollSkill: ParagonCharacterSheet.#onRollSkill,
       rollItem: ParagonCharacterSheet.#onRollItem,
       toggleEquip: ParagonCharacterSheet.#onToggleEquip,
+      unequipItem: ParagonCharacterSheet.#onUnequipItem,
       activateInventoryItem: ParagonCharacterSheet.#onActivateInventoryItem,
       editItem: ParagonCharacterSheet.#onEditItem,
       deleteItem: ParagonCharacterSheet.#onDeleteItem,
@@ -1152,18 +1237,19 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const combatSkills = COMBAT_SKILL_KEYS.map(mapSkill).filter(Boolean);
 
     const weapons = (actor.itemTypes.arma ?? [])
+      .filter((item) => isItemEquipped(item))
       .map((item) => {
         const stats = extractWeaponStats(item);
         return {
           id: item.id,
           name: item.name,
           img: item.img,
-          equipped: isItemEquipped(item),
+          equipped: true,
           qty: item.system?.qtd ?? 1,
           ...stats,
         };
       })
-      .sort((a, b) => Number(b.equipped) - Number(a.equipped) || a.name.localeCompare(b.name, "pt-BR"));
+      .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
 
     // Paper Doll decoding (respects limiteEmpunhado & limiteVestido, normalized to whole slots)
     const rawHandLimit = Math.floor(Number(system.equipamentos?.limiteEmpunhado));
@@ -1756,7 +1842,25 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     };
 
     const tokenStageEffects = Boolean(game.settings.get(MODULE_ID, SETTINGS.TOKEN_STAGE_EFFECTS));
-    const tokenStage = computeTokenStageState(actor, pv, pm, tokenStageEffects, effectsModel);
+    const isCurrentlyUninjured = (Number(pv?.max) || 0) > 0
+      && (Number(pv?.value) || 0) >= (Number(pv?.max) || 0)
+      && !actor.statuses?.has("morto");
+    if (isCurrentlyUninjured) {
+      this.#wasUninjured = true;
+    } else if (this.#wasUninjured) {
+      this.#bloodRandomSeed = Math.floor(Math.random() * 0x7fffffff) || 1;
+      this.#wasUninjured = false;
+    }
+    const tokenStage = computeTokenStageState(
+      actor,
+      pv,
+      pm,
+      tokenStageEffects,
+      effectsModel,
+      this.#bloodRandomSeed,
+      gridSpanX,
+      gridSpanY,
+    );
 
     return {
       ...context,
@@ -2931,6 +3035,14 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const item = this.document.items.get(itemId);
     if (!item || typeof item.roll !== "function") return;
     await item.roll({ event });
+  }
+
+  /** Directly unequip an equipped weapon/item without cycling Adaptável hands. */
+  static async #onUnequipItem(event, target) {
+    if (!this.isEditable) return;
+    const item = this.#getItemFromTarget(target);
+    if (!item) return;
+    await this.#unequipItem(item);
   }
 
   /** Native-faithful T20 1.6.7 equip toggle respecting slot limits & Adaptável cycling. */

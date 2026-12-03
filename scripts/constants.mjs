@@ -20,9 +20,9 @@ export const TABS = Object.freeze([
 export const CHARACTER_SUBTABS = Object.freeze([
   { id: "summary", icon: "fa-solid fa-id-card", label: "PARAGON.Tabs.Summary" },
   { id: "combat", icon: "fa-solid fa-swords", label: "PARAGON.Tabs.Combat" },
-  { id: "effects", icon: "fa-solid fa-sparkles", label: "PARAGON.Tabs.Effects" },
-  { id: "powers", icon: "fa-solid fa-burst", label: "PARAGON.Tabs.Powers" },
   { id: "spells", icon: "fa-solid fa-wand-sparkles", label: "PARAGON.Tabs.Spells" },
+  { id: "powers", icon: "fa-solid fa-burst", label: "PARAGON.Tabs.Powers" },
+  { id: "effects", icon: "fa-solid fa-sparkles", label: "PARAGON.Tabs.Effects" },
 ]);
 
 export const INVENTORY_SORTS = Object.freeze([
