@@ -371,19 +371,58 @@
               {{/each}}
             </div>
 
-            {{!-- Center Virtual Grid Token Preview (Read-only) --}}
+            {{!-- Center Virtual Grid Token Preview (Read-only, 3-channel state reflection) --}}
             <div
               class="paragon-arch-stage paragon-token-stage"
               data-grid-span-x="{{tokenPreview.gridSpanX}}"
               data-grid-span-y="{{tokenPreview.gridSpanY}}"
+              data-stage-effects="{{#if tokenStage.enabled}}on{{else}}off{{/if}}"
+              data-hp-tier="{{tokenStage.hpTier}}"
+              data-pm-tier="{{tokenStage.pmTier}}"
+              data-token-filter="{{tokenStage.tokenFilter}}"
+              data-blood-variant="{{tokenStage.bloodVariant}}"
+              {{#if tokenStage.hasTempPv}}data-has-temp-pv="true"{{/if}}
               style="--pg-token-span-x: {{tokenPreview.gridSpanX}}; --pg-token-span-y: {{tokenPreview.gridSpanY}}; --pg-token-max-span: {{tokenPreview.maxSpan}}; --pg-token-scale: {{tokenPreview.scale}};"
             >
               <div class="paragon-tactical-grid" aria-hidden="true"></div>
               <div class="paragon-grid-vignette" aria-hidden="true"></div>
+              {{#if tokenStage.enabled}}
+                <svg class="paragon-blood-layer" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+                  <g class="paragon-blood-mid">
+                    <path d="M56 122c10-6 23-2 29 5 5 6 2 15-7 18-10 3-24 0-27-8-3-6 0-12 5-15z" />
+                    <circle cx="94" cy="142" r="4.5" />
+                    <circle cx="44" cy="116" r="3" />
+                  </g>
+                  <g class="paragon-blood-heavy">
+                    <path d="M126 70c11-4 22 4 24 14 2 10-8 19-19 18-11-1-19-9-18-18 1-7 6-12 13-14z" />
+                    <circle cx="154" cy="108" r="5" />
+                    <circle cx="118" cy="60" r="3.5" />
+                    <circle cx="144" cy="122" r="3" />
+                  </g>
+                  <g class="paragon-blood-pool">
+                    <path d="M100 62c24 0 44 16 47 38 3 23-14 43-41 46-28 3-51-12-54-34-3-24 19-50 48-50z" />
+                  </g>
+                </svg>
+              {{/if}}
               <div class="paragon-token-cell" aria-hidden="true"></div>
-              <div class="paragon-token-preview">
-                <img src="{{tokenPreview.src}}" alt="{{actor.name}}" draggable="false" />
+              <div class="paragon-token-shake-wrap">
+                <div class="paragon-token-preview">
+                  <img src="{{tokenPreview.src}}" alt="{{actor.name}}" draggable="false" />
+                </div>
               </div>
+              <span class="paragon-hit-float" aria-hidden="true"></span>
+              {{#if (and tokenStage.enabled tokenStage.statusIcons.length)}}
+                <div class="paragon-stage-statuses" aria-label="{{localize 'PARAGON.PaperDoll.ActiveConditions'}}">
+                  {{#each tokenStage.statusIcons as |st|}}
+                    <span class="paragon-stage-status" title="{{st.label}}">
+                      <img src="{{st.img}}" alt="{{st.label}}" draggable="false" />
+                    </span>
+                  {{/each}}
+                  {{#if tokenStage.extraStatusCount}}
+                    <span class="paragon-stage-status-more">+{{tokenStage.extraStatusCount}}</span>
+                  {{/if}}
+                </div>
+              {{/if}}
             </div>
 
             {{!-- Right Slots: Worn Items (dynamic limit from T20) --}}

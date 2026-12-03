@@ -3,6 +3,7 @@ export const MODULE_ID = "paragon";
 export const SETTINGS = Object.freeze({
   DISPLAY_MODE: "displayMode",
   HIDE_EQUIPPED_IN_BACKPACK: "hideEquippedInBackpack",
+  TOKEN_STAGE_EFFECTS: "tokenStageEffects",
 });
 
 export const DISPLAY_MODES = Object.freeze({

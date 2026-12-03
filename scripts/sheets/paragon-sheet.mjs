@@ -270,6 +270,108 @@ function hasExternalConditionEffect(actor, statusId) {
   return false;
 }
 
+function hashSeed(str) {
+  const s = String(str ?? "");
+  let h = 0;
+  for (let i = 0; i < s.length; i++) {
+    h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h);
+}
+
+/**
+ * Compute 3-channel dynamic visual state for the Virtual Grid Token Stage:
+ * - HP channel: floor blood stains, cell border urgency, arch vignette (respecting T20 negative dying range).
+ * - PM channel: static tactical grid luminosity only (never animates pulse; neutral when pm.max <= 0).
+ * - Conditions channel: single dominant token filter by strict precedence + native T20 status icon rail.
+ */
+function computeTokenStageState(actor, pv, pm, enabled) {
+  if (!enabled) {
+    return {
+      enabled: false,
+      hpTier: "healthy",
+      pmTier: "neutral",
+      hasTempPv: false,
+      tokenFilter: "none",
+      bloodVariant: 0,
+      statusIcons: [],
+      extraStatusCount: 0,
+    };
+  }
+
+  const statuses = actor.statuses ?? new Set();
+  const pvVal = Number(pv?.value) || 0;
+  const pvMax = Number(pv?.max) || 0;
+
+  // `morto` is the sole authority for "dead"; T20 clamps pv.value to pv.min without auto-applying `morto`
+  const isDead = Boolean(statuses.has("morto"));
+  let hpTier = "healthy";
+  if (isDead) {
+    hpTier = "dead";
+  } else if (pvMax > 0 && pvVal <= 0) {
+    hpTier = "dying";
+  } else if (pvMax > 0) {
+    const ratio = pvVal / pvMax;
+    if (ratio <= 0.25) hpTier = "critical";
+    else if (ratio <= 0.5) hpTier = "bloodied";
+    else if (ratio <= 0.75) hpTier = "scratched";
+  }
+
+  const pmVal = Number(pm?.value) || 0;
+  const pmMax = Number(pm?.max) || 0;
+  let pmTier = "neutral";
+  if (pmMax > 0) {
+    const ratio = Math.max(0, Math.min(1, pmVal / pmMax));
+    if (ratio >= 0.75) pmTier = "full";
+    else if (ratio >= 0.4) pmTier = "mid";
+    else if (ratio > 0) pmTier = "low";
+    else pmTier = "empty";
+  }
+
+  // Single dominant token filter by strict precedence (never stack conflicting CSS filters)
+  let tokenFilter = "none";
+  if (isDead) tokenFilter = "dead";
+  else if (statuses.has("petrificado")) tokenFilter = "petrified";
+  else if (statuses.has("inconsciente")) tokenFilter = "unconscious";
+  else if (statuses.has("caido")) tokenFilter = "prone";
+  else if (statuses.has("invisivel")) tokenFilter = "invisible";
+
+  // Native T20 active status icon rail
+  const statusList = Array.isArray(CONFIG.statusEffects)
+    ? CONFIG.statusEffects
+    : Object.values(CONFIG.statusEffects ?? {});
+  const statusMap = new Map();
+  for (const st of statusList) {
+    if (st?.id) statusMap.set(st.id, st);
+  }
+  const activeIcons = [];
+  for (const id of statuses) {
+    if (id === "sobrecarregado") continue;
+    const cfg = statusMap.get(id);
+    if (!cfg) continue;
+    activeIcons.push({
+      id,
+      label: game.i18n.localize(cfg.name || cfg.label || id),
+      img: cfg.img || cfg.icon || "icons/svg/aura.svg",
+    });
+  }
+  activeIcons.sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
+  const MAX_STAGE_ICONS = 6;
+  const statusIcons = activeIcons.slice(0, MAX_STAGE_ICONS);
+  const extraStatusCount = Math.max(0, activeIcons.length - MAX_STAGE_ICONS);
+
+  return {
+    enabled: true,
+    hpTier,
+    pmTier,
+    hasTempPv: (Number(pv?.temp) || 0) > 0,
+    tokenFilter,
+    bloodVariant: hashSeed(actor.id) % 3,
+    statusIcons,
+    extraStatusCount,
+  };
+}
+
 function formatItemTooltip(item) {
   const spaces = computeStackSpaces(item);
   const qty = item.system?.qtd ?? 1;
@@ -387,6 +489,9 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #skippedReplace = false;
   #itemContextMenu = null;
   #resistanceDialog = null;
+  #hookIds = [];
+  #lastStagePv = null;
+  #pendingHitFeedback = null;
 
   static DEFAULT_OPTIONS = {
     id: "paragon-sheet-{id}",
@@ -659,6 +764,12 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       await this.#resistanceDialog.close();
     }
     this.#resistanceDialog = null;
+    for (const [hookName, hookId] of this.#hookIds) {
+      Hooks.off(hookName, hookId);
+    }
+    this.#hookIds = [];
+    this.#lastStagePv = null;
+    this.#pendingHitFeedback = null;
     for (const lockedEl of this.#lockedTooltips) {
       if (lockedEl.isConnected) {
         if (typeof game.tooltip?.dismissLockedTooltip === "function") {
@@ -1339,6 +1450,9 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       maxSpan: Math.max(gridSpanX, gridSpanY),
     };
 
+    const tokenStageEffects = Boolean(game.settings.get(MODULE_ID, SETTINGS.TOKEN_STAGE_EFFECTS));
+    const tokenStage = computeTokenStageState(actor, pv, pm, tokenStageEffects);
+
     return {
       ...context,
       actor,
@@ -1348,6 +1462,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       displayMode,
       isFullscreen: displayMode === DISPLAY_MODES.FULLSCREEN,
       tokenPreview,
+      tokenStage,
       race: raceItem ? { id: raceItem.id, name: raceItem.name } : null,
       classesSummary,
       isMulticlass,
@@ -1838,8 +1953,108 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     ];
   }
 
+  #readCurrentPvTotal() {
+    const curPv = this.document.system?.attributes?.pv ?? {};
+    return (Number(curPv.value) || 0) + Math.max(0, Number(curPv.temp) || 0);
+  }
+
+  #triggerTokenStageFeedback() {
+    const FLOAT_DURATION_MS = 760;
+    const SHAKE_DURATION_MS = 320;
+    const hit = this.#pendingHitFeedback;
+    if (!hit) return;
+    const elapsed = Date.now() - hit.ts;
+    if (
+      elapsed >= FLOAT_DURATION_MS
+      || this.minimized
+      || this.#activeTab !== "inventory"
+      || !Boolean(game.settings.get(MODULE_ID, SETTINGS.TOKEN_STAGE_EFFECTS))
+    ) {
+      this.#pendingHitFeedback = null;
+      return;
+    }
+
+    const stageEl = this.element?.querySelector(".paragon-token-stage");
+    if (!stageEl) {
+      this.#pendingHitFeedback = null;
+      return;
+    }
+
+    const reducedMotion = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+    const shakeEl = stageEl.querySelector(".paragon-token-shake-wrap");
+    if (hit.delta < 0 && shakeEl && !reducedMotion && elapsed < SHAKE_DURATION_MS) {
+      shakeEl.classList.remove("is-hit-shake");
+      shakeEl.style.animationDelay = elapsed > 0 ? `-${elapsed}ms` : "";
+      void shakeEl.offsetWidth;
+      shakeEl.classList.add("is-hit-shake");
+      shakeEl.addEventListener(
+        "animationend",
+        () => {
+          shakeEl.classList.remove("is-hit-shake");
+          shakeEl.style.animationDelay = "";
+        },
+        { once: true },
+      );
+    }
+
+    const floatEl = stageEl.querySelector(".paragon-hit-float");
+    if (floatEl) {
+      const sign = hit.delta > 0 ? "+" : "−";
+      floatEl.textContent = `${sign}${Math.abs(hit.delta)}`;
+      floatEl.classList.remove("is-damage", "is-heal", "is-playing");
+      floatEl.style.animationDelay = elapsed > 0 ? `-${elapsed}ms` : "";
+      void floatEl.offsetWidth;
+      floatEl.classList.add(hit.delta > 0 ? "is-heal" : "is-damage", "is-playing");
+      floatEl.addEventListener(
+        "animationend",
+        () => {
+          floatEl.classList.remove("is-playing", "is-damage", "is-heal");
+          floatEl.style.animationDelay = "";
+          floatEl.textContent = "";
+          if (this.#pendingHitFeedback === hit) {
+            this.#pendingHitFeedback = null;
+          }
+        },
+        { once: true },
+      );
+    } else {
+      this.#pendingHitFeedback = null;
+    }
+  }
+
   async _onFirstRender(context, options) {
     await super._onFirstRender(context, options);
+    this.#lastStagePv = {
+      uuid: this.document.uuid,
+      total: this.#readCurrentPvTotal(),
+    };
+
+    const updId = Hooks.on("updateActor", (actor, changes) => {
+      // Unlinked synthetic token actors inherit base-actor PV updates without firing updateActor for their own UUID
+      if (this.document.isToken && !actor.isToken && actor.id === this.document.id) {
+        this.#lastStagePv = { uuid: this.document.uuid, total: this.#readCurrentPvTotal() };
+        return;
+      }
+      if (actor.uuid !== this.document.uuid) return;
+      const nextTotal = this.#readCurrentPvTotal();
+      const pvChanged = foundry.utils.hasProperty(changes, "system.attributes.pv.value")
+        || foundry.utils.hasProperty(changes, "system.attributes.pv.temp");
+      if (pvChanged) {
+        const prevTotal = this.#lastStagePv?.uuid === actor.uuid ? this.#lastStagePv.total : null;
+        const delta = prevTotal !== null ? nextTotal - prevTotal : 0;
+        if (
+          delta !== 0
+          && !this.minimized
+          && this.#activeTab === "inventory"
+          && Boolean(game.settings.get(MODULE_ID, SETTINGS.TOKEN_STAGE_EFFECTS))
+        ) {
+          this.#pendingHitFeedback = { delta, ts: Date.now() };
+        }
+      }
+      this.#lastStagePv = { uuid: actor.uuid, total: nextTotal };
+    });
+    this.#hookIds.push(["updateActor", updId]);
+
     const ContextMenuCls = foundry.applications?.ux?.ContextMenu?.implementation
       ?? foundry.applications?.ux?.ContextMenu;
     if (ContextMenuCls && this.element) {
@@ -1866,6 +2081,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const displayMode = game.settings.get(MODULE_ID, SETTINGS.DISPLAY_MODE) || DISPLAY_MODES.WINDOWED;
     this.element.dataset.theme = "clay-ember";
     this.applyDisplayMode(displayMode);
+    this.#triggerTokenStageFeedback();
+    this.#lastStagePv = { uuid: this.document.uuid, total: this.#readCurrentPvTotal() };
 
     if (!this.#resizeListener) {
       this.#resizeListener = () => this.updateFullscreenBounds();
