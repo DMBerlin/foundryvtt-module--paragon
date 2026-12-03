@@ -6,6 +6,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## Unreleased
 
+## v0.3.0 - 2026-12-03
+
+**Compatibilidade:** Foundry VTT (mínimo 14, verificado 14.370) · Tormenta20 (mínimo 1.6.6, verificado 1.6.7)
+
 ### Changed
 
 - **Manchas de sangue dinâmicas sobre o token:** camada de sangue movida para cima do token (acompanhando *shake*, escala, proporção retangular da célula e transparência de `invisível`), com 1 a 13 respingos orgânicos proporcionais aos PV perdidos, posições aleatórias estáveis por sessão e vazamento contido além da fronteira da célula.
