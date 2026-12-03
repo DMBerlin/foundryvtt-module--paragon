@@ -6,6 +6,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## Unreleased
 
+## v0.1.0 - 2026-12-03
+
+**Compatibilidade:** Foundry VTT (mínimo 14, verificado 14.370) · Tormenta20 (mínimo 1.6.6, verificado 1.6.7)
+
 ### Added
 
 - Ficha alternativa de personagem para Tormenta20 (Foundry VTT v14+) no tema **Clay & Ember**, com alternância por jogador entre modo Janela e Tela Cheia (`Alt+C`).
