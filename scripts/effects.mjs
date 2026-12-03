@@ -193,24 +193,92 @@ export function isSceneEndActorEffect(ef, actor) {
   return extractExplicitDuration(ef).isSceneEnd;
 }
 
+const ONUSE_KEY_LABELS = Object.freeze({
+  dano: "Dano",
+  ataque: "Ataque",
+  criticoM: "Margem Crít.",
+  criticoX: "Mult. Crít.",
+  cd: "CD",
+  custo: "Custo PM",
+  alcance: "Alcance",
+  area: "Área",
+  alvo: "Alvo",
+  duracao: "Duração",
+  execucao: "Execução",
+  resistencia: "Resistência",
+  passos: "Passos de Dano",
+});
+
+const MODIFIER_KEY_LABELS = Object.freeze({
+  "system.modificadores.custoPM": "Custo PM",
+  "system.modificadores.dano.geral": "Dano",
+  "system.modificadores.dano.cac": "Dano CaC",
+  "system.modificadores.dano.ad": "Dano Dist.",
+  "system.modificadores.dano.mag": "Dano Magia",
+  "system.modificadores.dano.alq": "Dano Alq.",
+  "system.modificadores.cura.geral": "Cura",
+  "system.modificadores.cura.alq": "Cura Alq.",
+  "system.modificadores.ataque.geral": "Ataque",
+  "system.modificadores.ataque.cac": "Ataque CaC",
+  "system.modificadores.ataque.ad": "Ataque Dist.",
+  "system.modificadores.pericias.geral": "Perícias",
+  "system.modificadores.pericias.resistencia": "Resistências",
+  "system.modificadores.pericias.ataque": "Perícias de Ataque",
+  "system.modificadores.pericias.semataque": "Perícias",
+  "system.modificadores.atributos.geral": "Testes de Atributo",
+  "system.modificadores.atributos.fisicos": "Atributos Físicos",
+  "system.modificadores.atributos.mentais": "Atributos Mentais",
+});
+
+const DAMAGE_TAG_FALLBACK = Object.freeze({
+  aci: "Ácido",
+  cor: "Corte",
+  ele: "Eletricidade",
+  ess: "Essência",
+  fog: "Fogo",
+  fri: "Frio",
+  imp: "Impacto",
+  luz: "Luz",
+  per: "Perfuração",
+  psi: "Psíquico",
+  tre: "Trevas",
+  ven: "Veneno",
+});
+
 function humanizeChangeKey(key) {
   const k = String(key ?? "").trim();
   if (!k) return "";
-  if (k.startsWith("system.attributes.defesa")) return game.i18n.localize("PARAGON.Header.Defense");
+  if (ONUSE_KEY_LABELS[k]) return ONUSE_KEY_LABELS[k];
+  if (MODIFIER_KEY_LABELS[k]) return MODIFIER_KEY_LABELS[k];
+
+  if (k.startsWith("system.attributes.defesa") || k === "defesa") {
+    return game.i18n.localize("PARAGON.Header.Defense");
+  }
   if (k.startsWith("system.attributes.pv")) return game.i18n.localize("PARAGON.Header.PV");
   if (k.startsWith("system.attributes.pm")) return game.i18n.localize("PARAGON.Header.PM");
+  if (k.startsWith("system.attributes.cd")) return "CD";
+
+  const modAttrMatch = k.match(/^system\.modificadores\.atributos\.([a-z]+)$/);
+  if (modAttrMatch) {
+    return `Testes ${ABILITY_SHORT[modAttrMatch[1]] || modAttrMatch[1].toUpperCase()}`;
+  }
+
+  const modSkillAttrMatch = k.match(/^system\.modificadores\.pericias\.atr\.([a-z]+)$/);
+  if (modSkillAttrMatch) {
+    return `Perícias (${ABILITY_SHORT[modSkillAttrMatch[1]] || modSkillAttrMatch[1].toUpperCase()})`;
+  }
 
   const moveMatch = k.match(/^system\.attributes\.movement\.([a-z]+)/);
   if (moveMatch) {
     return MOVEMENT_LABELS[moveMatch[1]] || moveMatch[1];
   }
 
-  const attrMatch = k.match(/^system\.atributos\.([a-z]+)/);
+  const attrMatch = k.match(/^(?:system\.)?atributos\.([a-z]+)/);
   if (attrMatch) {
     return ABILITY_SHORT[attrMatch[1]] || attrMatch[1].toUpperCase();
   }
 
-  const skillMatch = k.match(/^system\.pericias\.([a-z0-9_]+)(?:\.([a-z]+))?/);
+  const skillMatch = k.match(/^(?:system\.)?pericias\.([a-z0-9_]+)(?:\.([a-z]+))?/);
   if (skillMatch) {
     const skKey = skillMatch[1];
     const cfgLabel = CONFIG.T20?.pericias?.[skKey]?.label;
@@ -222,7 +290,7 @@ function humanizeChangeKey(key) {
   const resMatch = k.match(/^system\.tracos\.resistencias\.([a-z]+)/);
   if (resMatch) {
     const dmgCfg = CONFIG.T20?.damageTypes?.[resMatch[1]];
-    const dmgLabel = dmgCfg ? game.i18n.localize(dmgCfg) : resMatch[1];
+    const dmgLabel = dmgCfg ? game.i18n.localize(dmgCfg) : (DAMAGE_TAG_FALLBACK[resMatch[1]] || resMatch[1]);
     return `RD ${dmgLabel}`;
   }
 
@@ -233,9 +301,19 @@ function humanizeChangeKey(key) {
   return parts.slice(-2).join(".");
 }
 
+function humanizeDamageTags(raw) {
+  return raw.replace(/\[([a-z]+)\]/gi, (_, code) => {
+    const lower = code.toLowerCase();
+    const cfg = CONFIG.T20?.damageTypes?.[lower];
+    const name = cfg ? game.i18n.localize(cfg) : DAMAGE_TAG_FALLBACK[lower];
+    return name ? ` (${name})` : `[${code}]`;
+  });
+}
+
 function formatChangeValue(change) {
   const raw = String(change?.value ?? "").trim();
   if (!raw) return "";
+  const formatted = humanizeDamageTags(raw);
   const mode = change?.mode ?? change?.type;
   const num = Number(raw);
   const isAdd = mode === CONST.ACTIVE_EFFECT_MODES?.ADD || mode === "add" || mode === 2;
@@ -247,15 +325,15 @@ function formatChangeValue(change) {
       if (num === 0) return "";
       return num > 0 ? `+${num}` : `${num}`;
     }
-    return raw.startsWith("+") || raw.startsWith("-") ? raw : `+${raw}`;
+    return formatted.startsWith("+") || formatted.startsWith("-") ? formatted : `+${formatted}`;
   }
-  if (isMul) return `×${raw}`;
+  if (isMul) return `×${formatted}`;
   if (isOverride) {
     if (raw === "true") return "✓";
     if (raw === "false") return "✕";
-    return `=${raw}`;
+    return `=${formatted}`;
   }
-  return raw;
+  return formatted;
 }
 
 /**
