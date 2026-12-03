@@ -6,6 +6,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## Unreleased
 
+### Fixed
+
+- Arredondar valores de carga (espaços) para até 2 casas decimais, eliminando artefatos de ponto flutuante (ex.: 17.799999999999997 → 17.8).
+
 ## v0.1.0 - 2026-12-03
 
 **Compatibilidade:** Foundry VTT (mínimo 14, verificado 14.370) · Tormenta20 (mínimo 1.6.6, verificado 1.6.7)

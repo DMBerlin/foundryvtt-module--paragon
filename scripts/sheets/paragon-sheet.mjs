@@ -82,11 +82,15 @@ function isWieldedTwoHanded(item) {
   return Number(item.system?.equipado) === 2;
 }
 
+function roundSpaces(value) {
+  const num = Number(value) || 0;
+  return Number(num.toFixed(2));
+}
+
 function computeStackSpaces(item) {
   const unit = Number(item.system?.espacos) || 0;
   const qty = Number(item.system?.qtd) || 0;
-  const total = unit * qty;
-  return Number.isInteger(total) ? total : Number(total.toFixed(2));
+  return roundSpaces(unit * qty);
 }
 
 function extractWeaponStats(item) {
@@ -832,9 +836,9 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const cargaRaw = system.attributes?.carga ?? { value: 0, limit: 0, max: 0, pct: 0, encumbered: false };
     const carga = {
       enabled: carryWeightEnabled && Number(cargaRaw.max) > 0,
-      value: Number(cargaRaw.value) || 0,
-      limit: Number(cargaRaw.limit) || 0,
-      max: Number(cargaRaw.max) || 0,
+      value: roundSpaces(cargaRaw.value),
+      limit: roundSpaces(cargaRaw.limit),
+      max: roundSpaces(cargaRaw.max),
       pct: Math.max(0, Math.min(100, Number(cargaRaw.pct) || clampPct(cargaRaw.value, cargaRaw.max))),
       encumbered: Boolean(cargaRaw.encumbered),
     };
