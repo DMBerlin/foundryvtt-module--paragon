@@ -482,6 +482,9 @@
           {{!-- Grid or List View --}}
           <div class="paragon-bag-viewport">
             {{#if isGridView}}
+              {{#if (and (not inventoryItems.length) hiddenEquippedCount)}}
+                <p class="paragon-empty-note paragon-grid-empty-note">{{localize "PARAGON.Inventory.EmptyEquippedHidden"}}</p>
+              {{/if}}
               <div class="paragon-inv-grid">
                 {{#each inventoryItems as |item|}}
                   <button

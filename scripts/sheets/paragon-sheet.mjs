@@ -382,6 +382,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #deferredRender = false;
   #skippedReplace = false;
   #itemContextMenu = null;
+  #resistanceDialog = null;
 
   static DEFAULT_OPTIONS = {
     id: "paragon-sheet-{id}",
@@ -650,6 +651,10 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     this.#cancelItemTooltip();
     await this.#closeContextMenu();
     this.#itemContextMenu = null;
+    if (this.#resistanceDialog?.rendered) {
+      await this.#resistanceDialog.close();
+    }
+    this.#resistanceDialog = null;
     for (const lockedEl of this.#lockedTooltips) {
       if (lockedEl.isConnected) {
         if (typeof game.tooltip?.dismissLockedTooltip === "function") {
@@ -2470,14 +2475,20 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     }).render(true);
   }
 
-  /** Native Foundry v14 DialogV2 editor for T20 damage resistances (RD, exception, immunity, vulnerability). */
+  /** Native Foundry v14 DialogV2 editor for T20 damage resistances (RD, exception, immunity, vulnerability, per die). */
   static async #onOpenResistanceConfig() {
     if (!this.isEditable) return;
+    if (this.#resistanceDialog?.rendered) {
+      this.#resistanceDialog.bringToFront?.();
+      return;
+    }
+
     const damageTypes = CONFIG.T20?.damageTypes ?? {};
     const keys = Object.keys(damageTypes);
     if (!keys.length) return;
 
     const sourceRes = foundry.utils.getProperty(this.document._source, "system.tracos.resistencias") ?? {};
+    const initialSnapshot = {};
     const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
 
     const rowsHtml = keys
@@ -2486,86 +2497,119 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         const cur = sourceRes[k] ?? {};
         const base = Number(cur.base) || 0;
         const exc = Number(cur.excecao) || 0;
-        const imu = cur.imunidade ? "checked" : "";
-        const vuln = cur.vulnerabilidade ? "checked" : "";
+        const imu = Boolean(cur.imunidade);
+        const vuln = Boolean(cur.vulnerabilidade);
+        const perDie = Boolean(cur.danoPorDado);
+        initialSnapshot[k] = { base, excecao: exc, imunidade: imu, vulnerabilidade: vuln, danoPorDado: perDie };
         return `
           <tr>
-            <td style="padding:3px 6px;font-weight:600;">${esc(label)}</td>
-            <td style="padding:3px 4px;text-align:center;">
-              <input type="number" name="res.${esc(k)}.base" value="${base}" min="0" style="width:3.4rem;text-align:center;" />
+            <td class="paragon-res-name">${esc(label)}</td>
+            <td class="paragon-res-num">
+              <input type="number" name="res.${esc(k)}.base" value="${base}" min="0" step="1" />
             </td>
-            <td style="padding:3px 4px;text-align:center;">
-              <input type="number" name="res.${esc(k)}.excecao" value="${exc}" min="0" style="width:3.4rem;text-align:center;" />
+            <td class="paragon-res-num">
+              <input type="number" name="res.${esc(k)}.excecao" value="${exc}" min="0" step="1" />
             </td>
-            <td style="padding:3px 4px;text-align:center;">
-              <input type="checkbox" name="res.${esc(k)}.imunidade" ${imu} />
+            <td class="paragon-res-chk">
+              <input type="checkbox" name="res.${esc(k)}.imunidade" ${imu ? "checked" : ""} />
             </td>
-            <td style="padding:3px 4px;text-align:center;">
-              <input type="checkbox" name="res.${esc(k)}.vulnerabilidade" ${vuln} />
+            <td class="paragon-res-chk">
+              <input type="checkbox" name="res.${esc(k)}.vulnerabilidade" ${vuln ? "checked" : ""} />
+            </td>
+            <td class="paragon-res-chk">
+              <input type="checkbox" name="res.${esc(k)}.danoPorDado" ${perDie ? "checked" : ""} />
             </td>
           </tr>`;
       })
       .join("");
 
+    const perDieTitle = game.i18n.localize("PARAGON.Traits.ResPerDie");
     const content = `
-      <div style="max-height:420px;overflow-y:auto;">
-        <table style="width:100%;border-collapse:collapse;font-size:0.84rem;">
+      <div class="paragon-res-table-wrap">
+        <table class="paragon-res-table">
           <thead>
-            <tr style="border-bottom:1px solid rgba(255,255,255,0.16);">
-              <th style="text-align:left;padding:4px 6px;">${esc(game.i18n.localize("PARAGON.Traits.ResType"))}</th>
-              <th style="text-align:center;padding:4px;">${esc(game.i18n.localize("PARAGON.Traits.ResBase"))}</th>
-              <th style="text-align:center;padding:4px;">${esc(game.i18n.localize("PARAGON.Traits.ResException"))}</th>
-              <th style="text-align:center;padding:4px;">${esc(game.i18n.localize("PARAGON.Traits.ResImmune"))}</th>
-              <th style="text-align:center;padding:4px;">${esc(game.i18n.localize("PARAGON.Traits.ResVulnerable"))}</th>
+            <tr>
+              <th>${esc(game.i18n.localize("PARAGON.Traits.ResType"))}</th>
+              <th>${esc(game.i18n.localize("PARAGON.Traits.ResBase"))}</th>
+              <th>${esc(game.i18n.localize("PARAGON.Traits.ResException"))}</th>
+              <th>${esc(game.i18n.localize("PARAGON.Traits.ResImmune"))}</th>
+              <th>${esc(game.i18n.localize("PARAGON.Traits.ResVulnerable"))}</th>
+              <th title="${esc(perDieTitle)}"><i class="fa-solid fa-dice" aria-label="${esc(perDieTitle)}"></i></th>
             </tr>
           </thead>
           <tbody>${rowsHtml}</tbody>
         </table>
       </div>`;
 
+    const parseNonNegInt = (el) => {
+      if (!el) return { ok: true, value: 0 };
+      if (el.validity?.badInput) {
+        el.reportValidity?.();
+        return { ok: false, value: 0 };
+      }
+      const raw = el.value.trim();
+      if (raw === "") return { ok: true, value: 0 };
+      const num = Number(raw);
+      if (!Number.isFinite(num) || num < 0 || !Number.isInteger(num)) {
+        el.reportValidity?.();
+        return { ok: false, value: 0 };
+      }
+      return { ok: true, value: num };
+    };
+
     const DialogV2 = foundry.applications.api.DialogV2;
-    const updates = await DialogV2.wait({
+    const dialog = new DialogV2({
+      classes: ["paragon-dialog"],
       window: { title: `${game.i18n.localize("PARAGON.Traits.ResistancesTitle")}: ${this.document.name}` },
-      position: { width: 460 },
+      position: { width: 490 },
+      form: { closeOnSubmit: false },
       content,
       buttons: [
         {
           action: "save",
           label: game.i18n.localize("PARAGON.Actions.Confirm"),
           default: true,
-          callback: (event, button) => {
+          callback: async (event, button, dlg) => {
             const form = button.form;
-            const out = {};
+            const updates = {};
             for (const k of keys) {
-              const baseEl = form.elements[`res.${k}.base`];
-              const excEl = form.elements[`res.${k}.excecao`];
-              const imuEl = form.elements[`res.${k}.imunidade`];
-              const vulnEl = form.elements[`res.${k}.vulnerabilidade`];
-              const nextBase = Math.max(0, Number(baseEl?.value) || 0);
-              const nextExc = Math.max(0, Number(excEl?.value) || 0);
-              const nextImu = Boolean(imuEl?.checked);
-              const nextVuln = Boolean(vulnEl?.checked);
-              const cur = sourceRes[k] ?? {};
-              if (nextBase !== (Number(cur.base) || 0)) out[`system.tracos.resistencias.${k}.base`] = nextBase;
-              if (nextExc !== (Number(cur.excecao) || 0)) out[`system.tracos.resistencias.${k}.excecao`] = nextExc;
-              if (nextImu !== Boolean(cur.imunidade)) out[`system.tracos.resistencias.${k}.imunidade`] = nextImu;
-              if (nextVuln !== Boolean(cur.vulnerabilidade)) out[`system.tracos.resistencias.${k}.vulnerabilidade`] = nextVuln;
+              const baseRes = parseNonNegInt(form.elements[`res.${k}.base`]);
+              if (!baseRes.ok) return;
+              const excRes = parseNonNegInt(form.elements[`res.${k}.excecao`]);
+              if (!excRes.ok) return;
+              const nextImu = Boolean(form.elements[`res.${k}.imunidade`]?.checked);
+              const nextVuln = Boolean(form.elements[`res.${k}.vulnerabilidade`]?.checked);
+              const nextPerDie = Boolean(form.elements[`res.${k}.danoPorDado`]?.checked);
+              const init = initialSnapshot[k];
+              if (baseRes.value !== init.base) updates[`system.tracos.resistencias.${k}.base`] = baseRes.value;
+              if (excRes.value !== init.excecao) updates[`system.tracos.resistencias.${k}.excecao`] = excRes.value;
+              if (nextImu !== init.imunidade) updates[`system.tracos.resistencias.${k}.imunidade`] = nextImu;
+              if (nextVuln !== init.vulnerabilidade) updates[`system.tracos.resistencias.${k}.vulnerabilidade`] = nextVuln;
+              if (nextPerDie !== init.danoPorDado) updates[`system.tracos.resistencias.${k}.danoPorDado`] = nextPerDie;
             }
-            return out;
+            try {
+              if (Object.keys(updates).length) await this.document.update(updates);
+              await dlg.close();
+            } catch (err) {
+              ui.notifications?.error(err?.message || String(err));
+            }
           },
         },
         {
           action: "cancel",
           label: game.i18n.localize("PARAGON.Actions.Cancel"),
-          callback: () => null,
+          callback: async (event, button, dlg) => {
+            await dlg.close();
+          },
         },
       ],
-      rejectClose: false,
     });
 
-    if (updates && typeof updates === "object" && Object.keys(updates).length) {
-      await this.document.update(updates);
-    }
+    this.#resistanceDialog = dialog;
+    dialog.addEventListener("close", () => {
+      if (this.#resistanceDialog === dialog) this.#resistanceDialog = null;
+    }, { once: true });
+    dialog.render(true);
   }
 
   /** Open T20's native ResourceConfig modal (level/PV/PM attributes & manual toggle). */
