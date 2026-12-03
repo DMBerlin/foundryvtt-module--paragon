@@ -414,7 +414,7 @@
               {{#if (and tokenStage.enabled tokenStage.statusIcons.length)}}
                 <div class="paragon-stage-statuses" role="group" aria-label="{{localize 'PARAGON.PaperDoll.ActiveConditions'}}">
                   {{#each tokenStage.statusIcons as |st|}}
-                    <span class="paragon-stage-status" role="img" data-tooltip="{{st.tooltip}}" data-tooltip-direction="UP" aria-label="{{st.label}}">
+                    <span class="paragon-stage-status {{#if st.isEffect}}is-effect{{/if}}" role="img" data-tooltip="{{st.tooltip}}" data-tooltip-direction="UP" aria-label="{{st.label}}">
                       <img src="{{st.img}}" alt="" draggable="false" />
                     </span>
                   {{/each}}

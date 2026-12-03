@@ -1358,6 +1358,10 @@
   transition: border-color 140ms ease, transform 140ms ease;
 }
 
+.paragon-stage-status.is-effect {
+  border-color: rgba(154, 206, 255, 0.52);
+}
+
 .paragon-stage-status:hover,
 .paragon-stage-status-more:hover {
   border-color: var(--pg-accent);

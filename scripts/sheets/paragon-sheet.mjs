@@ -338,7 +338,7 @@ function computeTokenStageState(actor, pv, pm, enabled) {
   else if (statuses.has("caido")) tokenFilter = "prone";
   else if (statuses.has("invisivel")) tokenFilter = "invisible";
 
-  // Native T20 active status icon rail
+  // Native T20 active status & active temporary/actor effects icon rail
   const statusList = Array.isArray(CONFIG.statusEffects)
     ? CONFIG.statusEffects
     : Object.values(CONFIG.statusEffects ?? {});
@@ -349,20 +349,52 @@ function computeTokenStageState(actor, pv, pm, enabled) {
   const escapeText = (val) => (typeof foundry?.utils?.escapeHTML === "function"
     ? foundry.utils.escapeHTML(String(val ?? ""))
     : String(val ?? ""));
-  const activeIcons = [];
+  const statusEntries = [];
+  const seenStatusIds = new Set();
   for (const id of statuses) {
     if (id === "sobrecarregado") continue;
     const cfg = statusMap.get(id);
     if (!cfg) continue;
+    seenStatusIds.add(id);
     const label = game.i18n.localize(cfg.name || cfg.label || id);
-    activeIcons.push({
+    statusEntries.push({
       id,
       label,
       tooltip: escapeText(label),
       img: cfg.img || cfg.icon || "icons/svg/aura.svg",
+      isEffect: false,
     });
   }
-  activeIcons.sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
+  statusEntries.sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
+
+  const effectEntries = [];
+  const seenEffectKeys = new Set();
+  for (const ef of actor.allApplicableEffects()) {
+    if (!ef || ef.disabled || ef.isSuppressed || ef.system?.onuse) continue;
+    const efStatuses = ef.statuses instanceof Set ? [...ef.statuses] : [];
+    if (efStatuses.length > 0 && efStatuses.every((id) => id === "sobrecarregado" || seenStatusIds.has(id))) {
+      continue;
+    }
+    const isDirectActorEffect = ef.parent === actor;
+    if (!ef.isTemporary && !isDirectActorEffect) continue;
+    const rawName = String(ef.name || "").trim();
+    if (!rawName) continue;
+    const dedupeKey = `${rawName.toLowerCase()}|${ef.img || ""}`;
+    if (seenEffectKeys.has(dedupeKey)) continue;
+    seenEffectKeys.add(dedupeKey);
+    const durLabel = ef.duration?.label && ef.duration.label !== "None" ? ef.duration.label : "";
+    const label = durLabel ? `${rawName} (${durLabel})` : rawName;
+    effectEntries.push({
+      id: ef.id,
+      label,
+      tooltip: escapeText(label),
+      img: ef.img || "icons/svg/aura.svg",
+      isEffect: true,
+    });
+  }
+  effectEntries.sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
+
+  const activeIcons = [...statusEntries, ...effectEntries];
   const MAX_STAGE_ICONS = 6;
   const statusIcons = activeIcons.slice(0, MAX_STAGE_ICONS);
   const extraStatuses = activeIcons.slice(MAX_STAGE_ICONS);
