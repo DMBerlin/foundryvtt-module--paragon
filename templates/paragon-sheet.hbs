@@ -845,11 +845,11 @@
               placeholder="{{localize 'PARAGON.Effects.Search'}}"
             />
           </div>
-          <div class="paragon-filter-pills">
+          <div class="paragon-toolbar-actions">
             {{#each effectsFilters as |flt|}}
               <button
                 type="button"
-                class="paragon-pill-btn {{#if flt.active}}is-active{{/if}}"
+                class="paragon-toolbar-btn {{#if flt.active}}is-active{{/if}}"
                 data-action="setEffectsFilter"
                 data-filter="{{flt.id}}"
               >
@@ -857,23 +857,21 @@
                 <span class="paragon-pill-count">{{flt.count}}</span>
               </button>
             {{/each}}
-          </div>
-          {{#if editable}}
-            <div class="paragon-effects-toolbar-actions">
-              {{#if effectsModel.hasSceneEndEffects}}
-                <button
-                  type="button"
-                  class="paragon-small-btn paragon-end-scene-btn"
-                  data-action="endSceneEffects"
-                  title="{{localize 'PARAGON.Effects.EndSceneHint'}}"
-                >
-                  <i class="fa-solid fa-hourglass-end"></i>
-                  <span>{{localize "PARAGON.Effects.EndScene"}}</span>
-                </button>
-              {{/if}}
+            {{#if (and editable isGM effectsModel.hasSceneEndEffects)}}
               <button
                 type="button"
-                class="paragon-small-btn"
+                class="paragon-toolbar-btn paragon-end-scene-btn"
+                data-action="endSceneEffects"
+                title="{{localize 'PARAGON.Effects.EndSceneHint'}}"
+              >
+                <i class="fa-solid fa-hourglass-end"></i>
+                <span>{{localize "PARAGON.Effects.EndScene"}}</span>
+              </button>
+            {{/if}}
+            {{#if editable}}
+              <button
+                type="button"
+                class="paragon-toolbar-btn"
                 data-action="createEffect"
                 data-effect-type="temporary"
                 title="{{localize 'PARAGON.Effects.CreateHint'}}"
@@ -881,8 +879,8 @@
                 <i class="fa-solid fa-plus"></i>
                 <span>{{localize "PARAGON.Combat.AddEffect"}}</span>
               </button>
-            </div>
-          {{/if}}
+            {{/if}}
+          </div>
         </div>
 
         {{#each effectsSections as |sec|}}

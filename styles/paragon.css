@@ -2177,8 +2177,9 @@
 .pg-tt-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.28rem;
-  padding: 0.45rem 0.8rem 0;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.48rem 0.8rem;
 }
 
 /* Item Upgrades & Enchantments Strip inside Tooltip */

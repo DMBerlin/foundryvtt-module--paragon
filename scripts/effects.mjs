@@ -243,7 +243,10 @@ function formatChangeValue(change) {
   const isOverride = mode === CONST.ACTIVE_EFFECT_MODES?.OVERRIDE || mode === "override" || mode === 5;
 
   if (isAdd) {
-    if (Number.isFinite(num)) return num >= 0 ? `+${num}` : `${num}`;
+    if (Number.isFinite(num)) {
+      if (num === 0) return "";
+      return num > 0 ? `+${num}` : `${num}`;
+    }
     return raw.startsWith("+") || raw.startsWith("-") ? raw : `+${raw}`;
   }
   if (isMul) return `×${raw}`;
@@ -271,7 +274,7 @@ export function formatEffectChanges(ef) {
     seen.add(dedupe);
     const label = humanizeChangeKey(ch?.key);
     const val = formatChangeValue(ch);
-    if (!label && !val) continue;
+    if (!label || !val) continue;
     const isMove = String(ch?.key ?? "").startsWith("system.attributes.movement.");
     const suffix = isMove && Number.isFinite(Number(ch?.value)) ? "m" : "";
     out.push(`${label} ${val}${suffix}`.trim());

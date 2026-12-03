@@ -1588,6 +1588,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       actor,
       system,
       editable: this.isEditable,
+      isGM: Boolean(game.user?.isGM),
       manualResources,
       displayMode,
       isFullscreen: displayMode === DISPLAY_MODES.FULLSCREEN,
@@ -3182,7 +3183,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   }
 
   static async #onEndSceneEffects() {
-    if (!this.isEditable) return;
+    if (!this.isEditable || !game.user?.isGM) return;
     if (this.#endSceneDialog?.rendered) {
       this.#endSceneDialog.bringToFront();
       return;
