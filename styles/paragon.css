@@ -3884,15 +3884,6 @@
   text-align: center;
 }
 
-.paragon-martial-traits {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  margin-top: 0.55rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--pg-border-faint);
-}
-
 /* Summary Sub-Tab Top 2-Column Grid (WotR Screen 2) */
 .paragon-summary-top-grid {
   display: grid;

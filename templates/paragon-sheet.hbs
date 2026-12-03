@@ -622,32 +622,6 @@
                   </button>
                 {{/each}}
               </div>
-              <div class="paragon-martial-traits">
-                <div class="paragon-trait-row">
-                  <button type="button" class="paragon-trait-key paragon-trait-btn" data-action="openResistanceConfig" {{disabled (not editable)}}>
-                    {{localize "PARAGON.Traits.Resistances"}}
-                  </button>
-                  <div class="paragon-trait-tags">
-                    {{#if traits.damageRes.length}}
-                      {{#each traits.damageRes as |r|}}<span class="paragon-trait-tag">{{r}}</span>{{/each}}
-                    {{else}}
-                      <span class="paragon-muted">—</span>
-                    {{/if}}
-                  </div>
-                </div>
-                <div class="paragon-trait-row">
-                  <button type="button" class="paragon-trait-key paragon-trait-btn" data-action="openTraitSelector" data-options="profArmas" data-target="system.tracos.profArmas" data-title="{{localize 'PARAGON.Traits.Weapons'}}">
-                    {{localize "PARAGON.Traits.Weapons"}}
-                  </button>
-                  <div class="paragon-trait-tags">
-                    {{#if traits.profWeapons.length}}
-                      {{#each traits.profWeapons as |w|}}<span class="paragon-trait-tag">{{w}}</span>{{/each}}
-                    {{else}}
-                      <span class="paragon-muted">—</span>
-                    {{/if}}
-                  </div>
-                </div>
-              </div>
             </section>
 
             {{#if conditions.length}}
