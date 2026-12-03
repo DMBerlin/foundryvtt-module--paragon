@@ -1368,44 +1368,62 @@
           {{#each powerGroups as |group|}}
             <section class="paragon-panel" data-search-group="powers">
               <header class="paragon-panel-header">
-                <h2>{{group.label}} <em class="paragon-tab-count" data-group-count>{{group.items.length}}</em></h2>
+                {{#if group.canCollapse}}
+                  <button
+                    type="button"
+                    class="paragon-collapse-heading"
+                    data-action="togglePowerGroup"
+                    data-group="{{group.key}}"
+                    aria-expanded="{{not group.collapsed}}"
+                  >
+                    <i class="fa-solid {{#if group.collapsed}}fa-chevron-right{{else}}fa-chevron-down{{/if}}"></i>
+                    <h2>{{group.label}}</h2>
+                    <span class="paragon-badge" data-group-count>{{group.items.length}}</span>
+                  </button>
+                {{else}}
+                  <div class="paragon-collapse-heading is-static">
+                    <h2>{{group.label}}</h2>
+                    <span class="paragon-badge" data-group-count>{{group.items.length}}</span>
+                  </div>
+                {{/if}}
               </header>
-              <ul class="paragon-item-list">
+              <ul
+                class="paragon-tile-grid"
+                data-collapsible-list
+                data-collapsed="{{#if group.collapsed}}true{{else}}false{{/if}}"
+                {{#if group.collapsed}}hidden{{/if}}
+              >
                 {{#each group.items as |power|}}
                   <li
-                    class="paragon-item-row draggable"
+                    class="paragon-tile draggable"
                     draggable="true"
                     data-item-id="{{power.id}}"
                     data-search-scope="powers"
-                    data-search-text="{{power.name}} {{power.subtipo}}"
+                    data-search-text="{{power.name}} {{power.subtipo}} {{power.activation}}"
                   >
-                    <button type="button" class="paragon-item-roll" data-action="rollItem" aria-label="{{power.name}}">
-                      <img
-                        class="paragon-item-icon"
-                        src="{{power.img}}"
-                        alt="{{power.name}}"
-                        data-item-id="{{power.id}}"
-                        data-paragon-tooltip="item"
-                        data-tooltip-action="rollItem"
-                      />
-                      <div class="paragon-item-info">
-                        <span class="paragon-item-name">
-                          {{power.name}}
-                          {{#if power.subtipo}}<span class="paragon-badge">{{power.subtipo}}</span>{{/if}}
-                        </span>
+                    <button
+                      type="button"
+                      class="paragon-tile-main"
+                      data-action="rollItem"
+                      data-item-id="{{power.id}}"
+                      data-paragon-tooltip="item"
+                      data-tooltip-action="rollItem"
+                      aria-label="{{power.name}}"
+                    >
+                      <img class="paragon-tile-icon" src="{{power.img}}" alt="" />
+                      <div class="paragon-tile-body">
+                        <strong class="paragon-tile-name">{{power.name}}</strong>
                         {{#if power.activation}}
-                          <span class="paragon-item-sub">{{power.activation}}</span>
+                          <span class="paragon-tile-sub">{{power.activation}}</span>
+                        {{/if}}
+                        {{#if power.subtipo}}
+                          <span class="paragon-tile-sub is-subtype">{{power.subtipo}}</span>
                         {{/if}}
                       </div>
                     </button>
-                    <button type="button" class="paragon-row-action" data-action="editItem" title="{{localize 'T20.Edit'}}">
+                    <button type="button" class="paragon-tile-edit" data-action="editItem" title="{{localize 'T20.Edit'}}" aria-label="{{localize 'T20.Edit'}} {{power.name}}">
                       <i class="fa-solid fa-pen"></i>
                     </button>
-                    {{#if ../../editable}}
-                      <button type="button" class="paragon-row-action" data-action="deleteItem" title="{{localize 'T20.Delete'}}">
-                        <i class="fa-solid fa-trash"></i>
-                      </button>
-                    {{/if}}
                   </li>
                 {{/each}}
               </ul>
@@ -1422,10 +1440,10 @@
       </div>
 
       {{else}}
-        {{!-- Grimoire Sub-Tab inside Personagem --}}
+        {{!-- Grimoire Sub-Tab inside Personagem (WotR Screen 7: Medallions + Prepared Tray + Spell Tiles) --}}
         <div class="paragon-m3-layout">
         <div class="paragon-spells-header">
-          <div class="paragon-m3-toolbar">
+          <div class="paragon-m3-toolbar paragon-spells-toolbar">
             <div class="paragon-search-box">
               <i class="fa-solid fa-magnifying-glass"></i>
               <input
@@ -1436,27 +1454,32 @@
               />
             </div>
 
-            <div class="paragon-toolbar-actions">
+            <div class="paragon-circle-medallions" role="group" aria-label="{{localize 'PARAGON.Spells.Circle'}}">
               {{#each spellCircleFilters as |cf|}}
                 <button
                   type="button"
-                  class="paragon-toolbar-btn {{#if cf.active}}is-active{{/if}}"
+                  class="paragon-circle-medallion {{#if cf.active}}is-active{{/if}} {{#if cf.isAll}}is-all{{/if}} {{#unless cf.hasSpells}}is-empty{{/unless}}"
                   data-action="setSpellsCircle"
                   data-circle="{{cf.key}}"
-                >{{cf.label}}</button>
+                  aria-pressed="{{#if cf.active}}true{{else}}false{{/if}}"
+                  aria-label="{{cf.label}} ({{cf.count}})"
+                  title="{{cf.label}} ({{cf.count}})"
+                >{{cf.shortLabel}}</button>
               {{/each}}
-              {{#if isPreparationCaster}}
-                <button
-                  type="button"
-                  class="paragon-toolbar-btn is-accent {{#if spellsPreparedOnly}}is-active{{/if}}"
-                  data-action="toggleSpellsPreparedFilter"
-                  title="{{localize 'PARAGON.Spells.PreparedOnly'}}"
-                >
-                  <i class="fa-solid fa-sun"></i>
-                  <span>{{localize "PARAGON.Spells.PreparedOnly"}}</span>
-                </button>
-              {{/if}}
             </div>
+
+            {{#if isPreparationCaster}}
+              <button
+                type="button"
+                class="paragon-toolbar-btn is-accent {{#if spellsPreparedOnly}}is-active{{/if}}"
+                data-action="toggleSpellsPreparedFilter"
+                aria-pressed="{{#if spellsPreparedOnly}}true{{else}}false{{/if}}"
+                title="{{localize 'PARAGON.Spells.PreparedOnly'}}"
+              >
+                <i class="fa-solid fa-sun"></i>
+                <span>{{localize "PARAGON.Spells.PreparedOnly"}}</span>
+              </button>
+            {{/if}}
           </div>
 
           <div class="paragon-stat-pill paragon-dc-card">
@@ -1477,6 +1500,32 @@
           </div>
         </div>
 
+        {{#if (and isPreparationCaster preparedSpells.length)}}
+          <section class="paragon-prepared-tray">
+            <span class="paragon-prepared-tray-label">
+              <i class="fa-solid fa-sun"></i>
+              <span>{{localize "PARAGON.Spells.PreparedTray"}}</span>
+            </span>
+            <div class="paragon-prepared-orbs">
+              {{#each preparedSpells as |ps|}}
+                <button
+                  type="button"
+                  class="paragon-prepared-orb draggable"
+                  draggable="true"
+                  data-item-id="{{ps.id}}"
+                  data-paragon-tooltip="item"
+                  data-tooltip-action="rollItem"
+                  data-action="rollItem"
+                  aria-label="{{ps.name}}"
+                >
+                  <img src="{{ps.img}}" alt="" draggable="false" />
+                  <span class="paragon-prepared-circle" aria-hidden="true">{{ps.circle}}</span>
+                </button>
+              {{/each}}
+            </div>
+          </section>
+        {{/if}}
+
         {{#if spellGroups.length}}
           {{#each spellGroups as |group|}}
             <section class="paragon-panel" data-search-group="spells">
@@ -1493,54 +1542,57 @@
                 {{/if}}
               </header>
               {{#if group.items.length}}
-                <ul class="paragon-item-list">
+                <ul class="paragon-tile-grid is-spells">
                   {{#each group.items as |spell|}}
                     <li
-                      class="paragon-item-row draggable {{#if spell.prepared}}is-equipped{{/if}}"
+                      class="paragon-tile is-spell draggable {{#if spell.prepared}}is-prepared{{/if}}"
                       draggable="true"
                       data-item-id="{{spell.id}}"
                       data-search-scope="spells"
-                      data-search-text="{{spell.name}} {{spell.school}}"
+                      data-search-text="{{spell.name}} {{spell.school}} {{spell.activation}}"
                     >
-                      {{#if spell.canPrepare}}
-                        <button
-                          type="button"
-                          class="paragon-spell-prep {{#if spell.prepared}}is-prepared{{/if}}"
-                          data-action="toggleSpellPrepared"
-                          title="{{localize 'PARAGON.Spells.Prepared'}}"
-                          {{disabled (not ../../editable)}}
-                        >
-                          <i class="fa-solid fa-sun"></i>
-                        </button>
-                      {{/if}}
-                      <button type="button" class="paragon-item-roll" data-action="rollItem" aria-label="{{spell.name}}">
-                        <img
-                          class="paragon-item-icon"
-                          src="{{spell.img}}"
-                          alt="{{spell.name}}"
-                          data-item-id="{{spell.id}}"
-                          data-paragon-tooltip="item"
-                          data-tooltip-action="rollItem"
-                        />
-                        <div class="paragon-item-info">
-                          <span class="paragon-item-name">
-                            {{spell.name}}
-                            {{#if spell.school}}<span class="paragon-badge">{{spell.school}}</span>{{/if}}
-                            {{#if spell.saveCD}}<span class="paragon-badge">CD {{spell.saveCD}}</span>{{/if}}
-                          </span>
-                          {{#if spell.activation}}
-                            <span class="paragon-item-sub">{{spell.activation}}</span>
+                      <button
+                        type="button"
+                        class="paragon-tile-main"
+                        data-action="rollItem"
+                        data-item-id="{{spell.id}}"
+                        data-paragon-tooltip="item"
+                        data-tooltip-action="rollItem"
+                        aria-label="{{spell.name}}"
+                      >
+                        <img class="paragon-tile-icon" src="{{spell.img}}" alt="" />
+                        <div class="paragon-tile-body">
+                          <div class="paragon-tile-title-row">
+                            <strong class="paragon-tile-name">{{spell.name}}</strong>
+                            {{#if spell.saveCD}}
+                              <span class="paragon-tile-cd">CD {{spell.saveCD}}</span>
+                            {{/if}}
+                          </div>
+                          {{#if (or spell.school spell.activation)}}
+                            <span class="paragon-tile-sub">
+                              {{#if spell.school}}{{spell.school}}{{/if}}{{#if (and spell.school spell.activation)}} &middot; {{/if}}{{#if spell.activation}}{{spell.activation}}{{/if}}
+                            </span>
                           {{/if}}
                         </div>
                       </button>
-                      <button type="button" class="paragon-row-action" data-action="editItem" title="{{localize 'T20.Edit'}}">
-                        <i class="fa-solid fa-pen"></i>
-                      </button>
-                      {{#if ../../editable}}
-                        <button type="button" class="paragon-row-action" data-action="deleteItem" title="{{localize 'T20.Delete'}}">
-                          <i class="fa-solid fa-trash"></i>
+                      <div class="paragon-tile-tools">
+                        {{#if spell.canPrepare}}
+                          <button
+                            type="button"
+                            class="paragon-spell-prep {{#if spell.prepared}}is-prepared{{/if}}"
+                            data-action="toggleSpellPrepared"
+                            aria-pressed="{{#if spell.prepared}}true{{else}}false{{/if}}"
+                            title="{{localize 'PARAGON.Spells.Prepared'}}"
+                            aria-label="{{localize 'PARAGON.Spells.Prepared'}} {{spell.name}}"
+                            {{disabled (not ../../editable)}}
+                          >
+                            <i class="fa-solid fa-sun"></i>
+                          </button>
+                        {{/if}}
+                        <button type="button" class="paragon-tile-edit" data-action="editItem" title="{{localize 'T20.Edit'}}" aria-label="{{localize 'T20.Edit'}} {{spell.name}}">
+                          <i class="fa-solid fa-pen"></i>
                         </button>
-                      {{/if}}
+                      </div>
                     </li>
                   {{/each}}
                 </ul>

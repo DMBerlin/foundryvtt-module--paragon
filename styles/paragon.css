@@ -3956,3 +3956,295 @@
     height: auto;
   }
 }
+
+/* ==========================================================================
+   WotR Layout v2 — Phase 2: Powers Tile Grid & Grimoire Medallions / Spell Tiles
+   ========================================================================== */
+
+.paragon-tile-grid {
+  list-style: none;
+  margin: 0.45rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 0.45rem;
+}
+
+.paragon-tile-grid.is-spells {
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+}
+
+.paragon-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  border-radius: 6px;
+  background: rgba(14, 9, 8, 0.56);
+  border: 1px solid var(--pg-border-faint);
+  transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+
+.paragon-tile:hover,
+.paragon-tile:focus-within {
+  border-color: var(--pg-border);
+  background: rgba(28, 17, 14, 0.78);
+}
+
+.paragon-tile.is-spell.is-prepared {
+  border-color: rgba(243, 215, 150, 0.46);
+  box-shadow: inset 2px 0 0 var(--pg-accent);
+}
+
+.paragon-tile-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.4rem 0.48rem;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.paragon-tile-icon {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid var(--pg-border-faint);
+  display: block;
+}
+
+.paragon-tile-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+.paragon-tile-grid[hidden],
+.paragon-tile[hidden] {
+  display: none;
+}
+
+.paragon-tile-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.paragon-tile-cd {
+  flex: 0 0 auto;
+  padding: 0.04rem 0.3rem;
+  border-radius: 999px;
+  background: rgba(243, 215, 150, 0.14);
+  border: 1px solid rgba(243, 215, 150, 0.35);
+  color: var(--pg-accent);
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.paragon-tile-name {
+  font-size: 0.82rem;
+  line-height: 1.2;
+  color: var(--pg-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paragon-tile-sub {
+  font-size: 0.69rem;
+  line-height: 1.25;
+  color: var(--pg-text-muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.paragon-tile-sub.is-subtype {
+  color: var(--pg-accent);
+  opacity: 0.78;
+}
+
+.paragon-tile-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding-right: 0.3rem;
+  flex: 0 0 auto;
+}
+
+.paragon-tile-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  margin: 0;
+  margin-right: 0.25rem;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--pg-text-muted);
+  font-size: 0.72rem;
+  cursor: pointer;
+  opacity: 0.42;
+  transition: opacity 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.paragon-tile-tools .paragon-tile-edit {
+  margin-right: 0;
+}
+
+.paragon-tile:hover .paragon-tile-edit,
+.paragon-tile:focus-within .paragon-tile-edit {
+  opacity: 1;
+}
+
+.paragon-tile-edit:hover {
+  color: var(--pg-accent);
+  border-color: var(--pg-border);
+  background: rgba(243, 215, 150, 0.08);
+}
+
+/* Circular WotR Spell Circle Medallions (1..5 + All) */
+.paragon-circle-medallions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  flex-wrap: wrap;
+}
+
+.paragon-circle-medallion {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  margin: 0;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--pg-border);
+  background: rgba(14, 9, 8, 0.72);
+  color: var(--pg-text-prose);
+  font-family: var(--pg-font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.paragon-circle-medallion.is-empty {
+  opacity: 0.45;
+}
+
+.paragon-circle-medallion:hover {
+  opacity: 1;
+  border-color: var(--pg-accent);
+  color: var(--pg-accent-bright);
+}
+
+.paragon-circle-medallion.is-active {
+  opacity: 1;
+  border-color: var(--pg-accent-bright);
+  background: radial-gradient(circle at 50% 35%, rgba(243, 215, 150, 0.28), rgba(92, 31, 27, 0.75));
+  color: var(--pg-accent-bright);
+  box-shadow: 0 0 10px rgba(243, 215, 150, 0.32);
+}
+
+/* Prepared Spells Quick Tray (WotR Screen 7) */
+.paragon-prepared-tray {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding: 0.45rem 0.65rem;
+  border-radius: 6px;
+  background: rgba(14, 9, 8, 0.48);
+  border: 1px solid rgba(243, 215, 150, 0.25);
+}
+
+.paragon-prepared-tray-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: var(--pg-font-display);
+  font-size: 0.74rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--pg-accent);
+  white-space: nowrap;
+}
+
+.paragon-prepared-orbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.paragon-prepared-orb {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  margin: 0;
+  padding: 2px;
+  border-radius: 5px;
+  border: 1px solid rgba(243, 215, 150, 0.52);
+  background: rgba(14, 9, 8, 0.85);
+  cursor: pointer;
+  transition: border-color 140ms ease, transform 140ms ease;
+}
+
+.paragon-prepared-orb:hover {
+  border-color: var(--pg-accent-bright);
+  transform: translateY(-1px);
+}
+
+.paragon-prepared-orb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 3px;
+  border: none;
+  display: block;
+}
+
+.paragon-prepared-circle {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #1a100d;
+  border: 1px solid var(--pg-accent);
+  color: var(--pg-accent-bright);
+  font-size: 0.58rem;
+  font-weight: 700;
+  line-height: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paragon-prepared-orb:hover {
+    transform: none;
+  }
+}

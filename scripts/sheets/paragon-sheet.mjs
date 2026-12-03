@@ -460,6 +460,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #skillsFilter = "all";
   #skillsEditMode = false;
   #powersCategory = "all";
+  #powersCollapsed = new Set();
   #spellsCircle = "all";
   #spellsPreparedOnly = false;
   #activeBioNote = "diario1";
@@ -561,6 +562,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       createOficio: ParagonCharacterSheet.#onCreateOficio,
       deleteCustomSkill: ParagonCharacterSheet.#onDeleteCustomSkill,
       setPowersCategory: ParagonCharacterSheet.#onSetPowersCategory,
+      togglePowerGroup: ParagonCharacterSheet.#onTogglePowerGroup,
       createPower: ParagonCharacterSheet.#onCreatePower,
       setSpellsCircle: ParagonCharacterSheet.#onSetSpellsCircle,
       toggleSpellsPreparedFilter: ParagonCharacterSheet.#onToggleSpellsPreparedFilter,
@@ -778,12 +780,13 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
     const token = ++this.#tooltipToken;
     this.#tooltipTarget = el;
-    const isRightCol = Boolean(el.closest(".paragon-col-bag"));
+    const isRightSide = Boolean(el.closest(".paragon-col-bag"))
+      || el.getBoundingClientRect().right > window.innerWidth * 0.62;
     const directions = foundry.helpers?.interaction?.TooltipManager?.TOOLTIP_DIRECTIONS ?? {
       LEFT: "LEFT",
       RIGHT: "RIGHT",
     };
-    const direction = isRightCol ? directions.LEFT : directions.RIGHT;
+    const direction = isRightSide ? directions.LEFT : directions.RIGHT;
 
     this.#tooltipTimer = setTimeout(async () => {
       this.#tooltipTimer = null;
@@ -1485,12 +1488,20 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     }
     const powerGroups = [...groupedPowersMap.values()]
       .sort((a, b) => a.label.localeCompare(b.label, "pt-BR"))
-      .map((g) => ({ ...g, items: g.items.sort((a, b) => a.name.localeCompare(b.name, "pt-BR")) }));
+      .map((g) => {
+        const canCollapse = this.#powersCategory === "all";
+        return {
+          ...g,
+          canCollapse,
+          collapsed: canCollapse && this.#powersCollapsed.has(g.key),
+          items: g.items.sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
+        };
+      });
 
     // M3: Grimoire grouped by circle (1..5; live search applied in DOM via #applySearchFilter)
     const rawSpells = actor.itemTypes.magia ?? [];
     const isPreparationCaster = Boolean(actor.getFlag("tormenta20", "mago"))
-      || rawSpells.some((item) => Boolean(item.system?.preparada));
+      || rawSpells.some((item) => item.system?.tipo !== "eng" && Boolean(item.system?.preparada));
     if (!isPreparationCaster) this.#spellsPreparedOnly = false;
     const allSpells = rawSpells.map((item) => {
       const circle = Math.max(1, Math.min(5, Number(item.system?.circulo) || 1));
@@ -1498,6 +1509,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       const school = item.labels?.escola
         || (schoolKey && CONFIG.T20?.spellSchools?.[schoolKey] ? game.i18n.localize(CONFIG.T20.spellSchools[schoolKey]) : schoolKey || "");
       const saveCD = Number(item.system?.resistencia?.cd) || null;
+      const canPrepare = isPreparationCaster && item.system?.tipo !== "eng";
       return {
         id: item.id,
         name: item.name,
@@ -1505,20 +1517,40 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         circle,
         school,
         activation: formatActivationSummary(item),
-        prepared: Boolean(item.system?.preparada),
-        canPrepare: isPreparationCaster && item.system?.tipo !== "eng",
+        prepared: canPrepare && Boolean(item.system?.preparada),
+        canPrepare,
         saveCD,
       };
     });
 
+    const preparedSpells = isPreparationCaster
+      ? allSpells
+          .filter((s) => s.canPrepare && s.prepared)
+          .sort((a, b) => a.circle - b.circle || a.name.localeCompare(b.name, "pt-BR"))
+      : [];
+
     const spellCircleFilters = [
-      { key: "all", label: game.i18n.localize("PARAGON.Spells.AllCircles"), active: this.#spellsCircle === "all" },
-      ...[1, 2, 3, 4, 5].map((c) => ({
-        key: String(c),
-        label: `${c}º`,
-        active: this.#spellsCircle === String(c),
-        count: allSpells.filter((s) => s.circle === c).length,
-      })),
+      {
+        key: "all",
+        label: game.i18n.localize("PARAGON.Spells.AllCircles"),
+        shortLabel: "★",
+        isAll: true,
+        active: this.#spellsCircle === "all",
+        hasSpells: allSpells.length > 0,
+        count: allSpells.length,
+      },
+      ...[1, 2, 3, 4, 5].map((c) => {
+        const count = allSpells.filter((s) => s.circle === c).length;
+        return {
+          key: String(c),
+          label: `${c}º ${game.i18n.localize("PARAGON.Spells.Circle")}`,
+          shortLabel: String(c),
+          isAll: false,
+          active: this.#spellsCircle === String(c),
+          hasSpells: count > 0,
+          count,
+        };
+      }),
     ];
 
     const spellGroups = [1, 2, 3, 4, 5]
@@ -1684,6 +1716,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       powersSearch: this.#searchTerms.powers,
       spellCircleFilters,
       spellGroups,
+      preparedSpells,
       spellsSearch: this.#searchTerms.spells,
       isPreparationCaster,
       spellsPreparedOnly: this.#spellsPreparedOnly,
@@ -2415,12 +2448,17 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       });
     });
 
-    // Drag start/end on draggable items highlights eligible Paper Doll slots
+    // Drag start/end on draggable items sets native Foundry Item UUID payload and highlights eligible Paper Doll slots
     this.element.querySelectorAll(".draggable[data-item-id]").forEach((el) => {
       el.addEventListener("dragstart", (ev) => {
         const itemId = el.dataset.itemId;
         const item = this.document.items.get(itemId);
         if (!item) return;
+        if (typeof item.toDragData === "function") {
+          ev.dataTransfer?.setData("text/plain", JSON.stringify(item.toDragData()));
+        } else if (item.uuid) {
+          ev.dataTransfer?.setData("text/plain", JSON.stringify({ type: "Item", uuid: item.uuid }));
+        }
         ev.dataTransfer?.setData("application/x-paragon-item-id", itemId);
         const eligible = new Set(this.#getEligibleSlotKeys(item));
         this.element.querySelectorAll(".paragon-doll-slot[data-slot-key]").forEach((slotEl) => {
@@ -3432,6 +3470,15 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const category = target.dataset.category;
     if (!category || category === this.#powersCategory) return;
     this.#powersCategory = category;
+    this.render();
+  }
+
+  static #onTogglePowerGroup(event, target) {
+    if ((this.#searchTerms.powers || "").trim()) return;
+    const key = target?.dataset?.group;
+    if (!key) return;
+    if (this.#powersCollapsed.has(key)) this.#powersCollapsed.delete(key);
+    else this.#powersCollapsed.add(key);
     this.render();
   }
 
