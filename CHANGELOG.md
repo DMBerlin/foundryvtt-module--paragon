@@ -6,6 +6,16 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## Unreleased
 
+### Changed
+
+- **Manchas de sangue dinâmicas sobre o token:** camada de sangue movida para cima do token (acompanhando *shake*, escala, proporção retangular da célula e transparência de `invisível`), com 1 a 13 respingos orgânicos proporcionais aos PV perdidos, posições aleatórias estáveis por sessão e vazamento contido além da fronteira da célula.
+- **Ataques & Armas em Combate:** exibe apenas armas equipadas (sem a badge redundante `Equipada`), com ação dedicada `Desequipar` que evita alternar empunhadura de armas *Adaptáveis* ou desequipar a mão secundária.
+- **Ordem das sub-abas de Personagem:** reorganizadas para `Resumo · Combate · Grimório · Poderes · Efeitos`.
+
+### Fixed
+
+- Removido o piscar da borda externa do `<prose-mirror>` ao clicar em **Editar** ou **Salvar** nos textos do diário, mantendo destaque de foco acessível via teclado na superfície editável e na barra de ferramentas.
+
 ## v0.2.0 - 2026-12-03
 
 **Compatibilidade:** Foundry VTT (mínimo 14, verificado 14.370) · Tormenta20 (mínimo 1.6.6, verificado 1.6.7)
