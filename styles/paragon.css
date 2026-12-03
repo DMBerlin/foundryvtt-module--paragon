@@ -4256,3 +4256,261 @@
     transform: none;
   }
 }
+
+/* ==========================================================================
+   WotR Layout v2 — Phase 3: Full-Body Portrait + Master-Detail Biography
+   ========================================================================== */
+
+.paragon-bio-layout.paragon-bio-wotr {
+  display: grid;
+  grid-template-columns: minmax(250px, 28%) minmax(185px, 210px) minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.paragon-bio-portrait-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.85rem 0.95rem;
+  background: rgba(14, 9, 8, 0.42);
+  border-right: 1px solid var(--pg-border-faint);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.paragon-bio-hero-title {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--pg-border-faint);
+}
+
+.paragon-bio-fullbody-frame {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 220px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1px solid var(--pg-border);
+  background: radial-gradient(ellipse at 50% 45%, rgba(92, 31, 27, 0.28), rgba(10, 6, 5, 0.88) 80%);
+  box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.72);
+}
+
+.paragon-bio-fullbody-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  border: none;
+  display: block;
+}
+
+.paragon-bio-fullbody-img.is-fallback {
+  object-fit: cover;
+  object-position: center top;
+}
+
+.paragon-bio-art-actions {
+  position: absolute;
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.paragon-bio-fullbody-frame:hover .paragon-bio-art-actions,
+.paragon-bio-fullbody-frame:focus-within .paragon-bio-art-actions {
+  opacity: 1;
+}
+
+.paragon-bio-origin-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--pg-border-faint);
+}
+
+.paragon-bio-origin-bar .paragon-bio-field {
+  min-width: 0;
+}
+
+.paragon-bio-origin-bar .paragon-bio-field-value {
+  overflow-wrap: anywhere;
+}
+
+.paragon-bio-master {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.85rem 0.65rem;
+  background: rgba(18, 11, 9, 0.46);
+  border-right: 1px solid var(--pg-border-faint);
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.paragon-bio-entry-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.48rem;
+  width: 100%;
+  margin: 0;
+  padding: 0.48rem 0.6rem;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--pg-text-muted);
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.paragon-bio-entry-btn i:first-child {
+  width: 0.95rem;
+  text-align: center;
+  font-size: 0.78rem;
+  flex: 0 0 auto;
+}
+
+.paragon-bio-entry-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paragon-bio-entry-btn:hover {
+  color: var(--pg-text-primary);
+  background: rgba(243, 215, 150, 0.06);
+}
+
+.paragon-bio-entry-btn.is-active {
+  color: var(--pg-accent-bright);
+  background: rgba(243, 215, 150, 0.13);
+  border-color: rgba(243, 215, 150, 0.42);
+}
+
+.paragon-bio-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.95rem 1.25rem 1.2rem;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.paragon-bio-detail-head {
+  flex: 0 0 auto;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--pg-border-faint);
+}
+
+.paragon-bio-detail-title,
+.paragon-bio-detail-title-input {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-family: var(--pg-font-display);
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--pg-accent);
+  width: 100%;
+}
+
+.paragon-bio-detail-title-input:focus {
+  box-shadow: none;
+  border-bottom: 1px solid var(--pg-border-strong);
+}
+
+.paragon-bio-detail-body {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.paragon-bio-detail-editor {
+  flex: 1 1 auto;
+  min-height: 320px;
+}
+
+.paragon-bio-detail-notes {
+  flex: 1 1 auto;
+  min-height: 320px;
+  resize: vertical;
+}
+
+@container paragon-content (max-width: 1020px) {
+  .paragon-bio-layout.paragon-bio-wotr {
+    grid-template-columns: minmax(215px, 240px) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .paragon-bio-portrait-col {
+    grid-row: 1 / span 2;
+  }
+
+  .paragon-bio-master {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-right: none;
+    border-bottom: 1px solid var(--pg-border-faint);
+    padding: 0.45rem 0.85rem;
+  }
+
+  .paragon-bio-entry-btn {
+    width: auto;
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+}
+
+@container paragon-content (max-width: 760px) {
+  .paragon-bio-layout.paragon-bio-wotr {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .paragon-bio-portrait-col {
+    border-right: none;
+    border-bottom: 1px solid var(--pg-border-faint);
+    flex: 0 0 auto;
+  }
+
+  .paragon-bio-master {
+    flex: 0 0 auto;
+  }
+
+  .paragon-bio-fullbody-frame {
+    height: 300px;
+    max-height: 340px;
+  }
+
+  .paragon-bio-detail {
+    overflow-y: visible;
+    scrollbar-gutter: auto;
+    flex: 1 0 auto;
+  }
+}

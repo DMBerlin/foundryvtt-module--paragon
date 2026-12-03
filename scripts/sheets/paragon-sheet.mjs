@@ -463,7 +463,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #powersCollapsed = new Set();
   #spellsCircle = "all";
   #spellsPreparedOnly = false;
-  #activeBioNote = "diario1";
+  #activeBioNote = "bio";
   #effectsFilter = "all";
   #effectsCollapsed = { active: false, onuse: false, passive: true, inactive: true };
   #combatConditionsCollapsed = false;
@@ -477,6 +477,12 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #lockedTooltips = new Set();
   #pendingStatuses = new Set();
   #editorSaves = new Map();
+  #pendingFieldSave = null;
+  #bioDetailSavesInFlight = 0;
+  #activePointers = new Set();
+  #bioPointerActive = false;
+  #bioReplayTimer = null;
+  #bioPointerEndListener = null;
   #editorBaselines = new WeakMap();
   #closingEditors = new WeakSet();
   #flushingEditors = false;
@@ -587,6 +593,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         ".paragon-summary-layout",
         ".paragon-m3-layout",
         ".paragon-bio-layout",
+        ".paragon-bio-master",
+        ".paragon-bio-detail",
       ],
     },
   };
@@ -821,10 +829,30 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
   #hasOpenEditor() {
     if (!this.element) return false;
+    if (this.#bioDetailSavesInFlight > 0) return true;
     for (const pm of this.element.querySelectorAll("prose-mirror[name]")) {
       if (pm.open || pm.hasAttribute("open") || pm.classList.contains("active")) return true;
     }
+    for (const field of this.element.querySelectorAll(".paragon-bio-detail input[name], .paragon-bio-detail textarea[name]")) {
+      if (field.disabled || field.dataset.paragonBaseline === undefined) continue;
+      if (field.value !== field.dataset.paragonBaseline) return true;
+    }
     return false;
+  }
+
+  #replayDeferredRenderIfReady() {
+    if (!this.rendered || !this.#deferredRender || this.#flushingEditors || this.#bioPointerActive || this.#hasOpenEditor()) return;
+    this.#deferredRender = false;
+    this.render();
+  }
+
+  #scheduleDeferredRenderReplay(releasePointer = false) {
+    if (this.#bioReplayTimer) clearTimeout(this.#bioReplayTimer);
+    this.#bioReplayTimer = setTimeout(() => {
+      this.#bioReplayTimer = null;
+      if (releasePointer) this.#bioPointerActive = false;
+      this.#replayDeferredRenderIfReady();
+    }, 0);
   }
 
   _canRender(options) {
@@ -873,6 +901,17 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     if (this.#effectRefreshTimer) {
       clearTimeout(this.#effectRefreshTimer);
       this.#effectRefreshTimer = null;
+    }
+    if (this.#bioReplayTimer) {
+      clearTimeout(this.#bioReplayTimer);
+      this.#bioReplayTimer = null;
+    }
+    this.#activePointers.clear();
+    this.#bioPointerActive = false;
+    if (this.#bioPointerEndListener) {
+      window.removeEventListener("pointerup", this.#bioPointerEndListener, true);
+      window.removeEventListener("pointercancel", this.#bioPointerEndListener, true);
+      this.#bioPointerEndListener = null;
     }
     for (const [hookName, hookId] of this.#hookIds) {
       Hooks.off(hookName, hookId);
@@ -930,12 +969,29 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       value = target.value;
     }
 
+    const isBioDetailField = Boolean(target.closest?.(".paragon-bio-detail"));
+    const submittedText = String(value ?? "");
+    if (isBioDetailField) this.#bioDetailSavesInFlight += 1;
+    const runSave = (async () => {
+      try {
+        await this.document.update({ [target.name]: value });
+        if (isBioDetailField) target.dataset.paragonBaseline = submittedText;
+        return true;
+      } catch (err) {
+        ui.notifications?.error(err?.message || String(err));
+        if (!this.#flushingEditors && !isBioDetailField) this.render();
+        return false;
+      } finally {
+        if (isBioDetailField) this.#bioDetailSavesInFlight = Math.max(0, this.#bioDetailSavesInFlight - 1);
+      }
+    })();
+    this.#pendingFieldSave = runSave;
     try {
-      await this.document.update({ [target.name]: value });
-    } catch (err) {
-      ui.notifications?.error(err?.message || String(err));
-      this.render();
+      await runSave;
+    } finally {
+      if (this.#pendingFieldSave === runSave) this.#pendingFieldSave = null;
     }
+    if (isBioDetailField) this.#replayDeferredRenderIfReady();
   }
 
   /** Shared T20 1.6.7 import routine for both single-item and folder drops. */
@@ -1570,19 +1626,20 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const totalSpellDC = baseDC > 0 ? baseDC + castAttrMod : 10 + castAttrMod;
     const traits = buildTraitsContext(system);
 
-    // M4: Biography & Journal (enrich HTML only when Biography tab is active)
+    // M4 / Phase 3: Full-Body Portrait + Master-Detail Biography & Journal (only enrich when Biography tab is active)
     const disableJournal = Boolean(getT20Setting("disableJournal", false));
     let biography = null;
     if (this.#activeTab === "biography") {
       const detalhes = system.detalhes ?? {};
       const bioRaw = detalhes.biography?.value ?? "";
       const diarioRaw = detalhes.diario?.value ?? "";
-      if (!BIO_NOTE_KEYS.some((n) => n.key === this.#activeBioNote)) {
-        this.#activeBioNote = BIO_NOTE_KEYS[0].key;
+      const infoRaw = typeof detalhes.info === "string" ? detalhes.info : "";
+      const allowedBioKeys = disableJournal
+        ? ["bio", "quickNotes"]
+        : ["bio", "diario", ...BIO_NOTE_KEYS.map((n) => n.key), "quickNotes"];
+      if (!allowedBioKeys.includes(this.#activeBioNote)) {
+        this.#activeBioNote = "bio";
       }
-      const activeMeta = BIO_NOTE_KEYS.find((n) => n.key === this.#activeBioNote) ?? BIO_NOTE_KEYS[0];
-      const activeEntry = detalhes[activeMeta.key] ?? {};
-      const activeRaw = activeEntry.value ?? "";
 
       const [bioEnriched, diarioEnriched, ...noteEnrichedList] = await Promise.all([
         enrichBioHTML(bioRaw, actor),
@@ -1592,38 +1649,90 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         ),
       ]);
 
-      const activeNoteIdx = BIO_NOTE_KEYS.findIndex((n) => n.key === activeMeta.key);
-      const activeNoteEnriched = noteEnrichedList[activeNoteIdx] ?? "";
+      const hasVisibleContent = (html) => {
+        const s = html || "";
+        return s.replace(/<[^>]*>/g, "").trim().length > 0 || /<(img|video|iframe|svg)\b/i.test(s);
+      };
+      const exposeRaw = Boolean(this.isEditable && actor.isOwner);
+      const entries = [
+        {
+          key: "bio",
+          icon: "fa-solid fa-feather-pointed",
+          label: game.i18n.localize("PARAGON.Biography.Title"),
+          hasContent: hasVisibleContent(bioEnriched),
+          active: this.#activeBioNote === "bio",
+          isRichText: true,
+          isQuickNotes: false,
+          hasCustomTitle: false,
+          fieldName: "system.detalhes.biography.value",
+          raw: exposeRaw ? bioRaw : "",
+          enriched: bioEnriched,
+        },
+      ];
 
-      const notes = BIO_NOTE_KEYS.map(({ key, placeholderKey }, idx) => {
-        const entry = detalhes[key] ?? {};
-        const placeholder = game.i18n.localize(placeholderKey);
-        const name = typeof entry.name === "string" ? entry.name.trim() : "";
-        const visiblePlain = (noteEnrichedList[idx] || "").replace(/<[^>]*>/g, "").trim();
-        return {
-          key,
-          name: entry.name ?? "",
-          placeholder,
-          label: name || placeholder,
-          hasContent: visiblePlain.length > 0,
-          active: key === activeMeta.key,
-        };
+      if (!disableJournal) {
+        entries.push({
+          key: "diario",
+          icon: "fa-solid fa-book-open",
+          label: game.i18n.localize("PARAGON.Biography.JournalEntry"),
+          hasContent: hasVisibleContent(diarioEnriched),
+          active: this.#activeBioNote === "diario",
+          isRichText: true,
+          isQuickNotes: false,
+          hasCustomTitle: false,
+          fieldName: "system.detalhes.diario.value",
+          raw: exposeRaw ? diarioRaw : "",
+          enriched: diarioEnriched,
+        });
+
+        BIO_NOTE_KEYS.forEach(({ key, placeholderKey }, idx) => {
+          const entry = detalhes[key] ?? {};
+          const placeholder = game.i18n.localize(placeholderKey);
+          const customName = typeof entry.name === "string" ? entry.name.trim() : "";
+          entries.push({
+            key,
+            icon: "fa-solid fa-scroll",
+            label: customName || placeholder,
+            hasContent: hasVisibleContent(noteEnrichedList[idx]),
+            active: this.#activeBioNote === key,
+            isRichText: true,
+            isQuickNotes: false,
+            hasCustomTitle: true,
+            titleFieldName: `system.detalhes.${key}.name`,
+            titleValue: entry.name ?? "",
+            titlePlaceholder: placeholder,
+            fieldName: `system.detalhes.${key}.value`,
+            raw: exposeRaw ? (entry.value ?? "") : "",
+            enriched: noteEnrichedList[idx] ?? "",
+          });
+        });
+      }
+
+      entries.push({
+        key: "quickNotes",
+        icon: "fa-solid fa-note-sticky",
+        label: game.i18n.localize("PARAGON.Biography.QuickNotes"),
+        hasContent: infoRaw.trim().length > 0,
+        active: this.#activeBioNote === "quickNotes",
+        isRichText: false,
+        isQuickNotes: true,
+        hasCustomTitle: false,
+        fieldName: "system.detalhes.info",
+        raw: infoRaw,
+        enriched: "",
       });
 
-      const exposeRaw = Boolean(this.isEditable && actor.isOwner);
+      const activeEntry = entries.find((e) => e.active) ?? entries[0];
+      const customFullBody = actor.getFlag(MODULE_ID, "fullBodyArt");
+      const fallbackPortrait = actor.img || "icons/svg/mystery-man.svg";
+
       biography = {
         disableJournal,
-        bio: { raw: exposeRaw ? bioRaw : "", enriched: bioEnriched },
-        diario: { raw: exposeRaw ? diarioRaw : "", enriched: diarioEnriched },
-        notes,
-        activeNote: {
-          key: activeMeta.key,
-          name: activeEntry.name ?? "",
-          placeholder: game.i18n.localize(activeMeta.placeholderKey),
-          raw: exposeRaw ? activeRaw : "",
-          enriched: activeNoteEnriched,
-        },
-        info: detalhes.info ?? "",
+        entries,
+        activeEntry,
+        portraitSrc: customFullBody || fallbackPortrait,
+        fallbackPortrait,
+        hasCustomFullBody: Boolean(customFullBody),
       };
     }
 
@@ -2322,6 +2431,26 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         },
       );
     }
+    this.element.addEventListener("pointerdown", (ev) => {
+      this.#activePointers.add(ev.pointerId);
+      this.#bioPointerActive = true;
+      if (this.#bioReplayTimer) {
+        clearTimeout(this.#bioReplayTimer);
+        this.#bioReplayTimer = null;
+      }
+      if (this.#bioPointerEndListener) return;
+      const onEnd = (endEv) => {
+        if (!this.#activePointers.delete(endEv.pointerId)) return;
+        if (this.#activePointers.size > 0) return;
+        window.removeEventListener("pointerup", onEnd, true);
+        window.removeEventListener("pointercancel", onEnd, true);
+        this.#bioPointerEndListener = null;
+        this.#scheduleDeferredRenderReplay(true);
+      };
+      this.#bioPointerEndListener = onEnd;
+      window.addEventListener("pointerup", onEnd, true);
+      window.addEventListener("pointercancel", onEnd, true);
+    }, true);
   }
 
   async _onRender(context, options) {
@@ -2384,6 +2513,36 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
           this.#deferredRender = false;
           this.render();
         }
+      });
+    });
+
+    const fullBodyImg = this.element.querySelector("img.paragon-bio-fullbody-img");
+    if (fullBodyImg) {
+      const DEFAULT_AVATAR = "icons/svg/mystery-man.svg";
+      const fallback = fullBodyImg.dataset.fallback || DEFAULT_AVATAR;
+      const chain = [fallback, DEFAULT_AVATAR].filter((src, idx, arr) => src && arr.indexOf(src) === idx);
+      let step = 0;
+      const applyFallback = () => {
+        const current = fullBodyImg.getAttribute("src") || "";
+        while (step < chain.length && chain[step] === current) step++;
+        if (step >= chain.length) {
+          fullBodyImg.removeEventListener("error", applyFallback);
+          return;
+        }
+        fullBodyImg.classList.add("is-fallback");
+        fullBodyImg.setAttribute("src", chain[step++]);
+      };
+      fullBodyImg.addEventListener("error", applyFallback);
+      if (fullBodyImg.complete && fullBodyImg.naturalWidth === 0) {
+        applyFallback();
+      }
+    }
+
+    this.element.querySelectorAll(".paragon-bio-detail input[name], .paragon-bio-detail textarea[name]").forEach((field) => {
+      field.dataset.paragonBaseline = String(field.value ?? "");
+      field.addEventListener("blur", () => {
+        if (this.#bioPointerActive) return;
+        this.#scheduleDeferredRenderReplay();
       });
     });
 
@@ -2632,6 +2791,27 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
   async #flushOpenEditors() {
     if (!this.element || !this.isEditable) return true;
+    if (this.#pendingFieldSave) {
+      const fieldOk = await this.#pendingFieldSave;
+      if (!fieldOk) return false;
+    }
+    const detailFields = this.element.querySelectorAll(".paragon-bio-detail input[name], .paragon-bio-detail textarea[name]");
+    for (const field of detailFields) {
+      if (field.disabled || !field.name) continue;
+      const baseline = field.dataset.paragonBaseline ?? String(foundry.utils.getProperty(this.document, field.name) ?? "");
+      if (field.value === baseline) continue;
+      const submitted = field.value;
+      this.#bioDetailSavesInFlight += 1;
+      try {
+        await this.document.update({ [field.name]: submitted });
+        field.dataset.paragonBaseline = String(submitted ?? "");
+      } catch (err) {
+        ui.notifications?.error(err?.message || String(err));
+        return false;
+      } finally {
+        this.#bioDetailSavesInFlight = Math.max(0, this.#bioDetailSavesInFlight - 1);
+      }
+    }
     while (true) {
       const openEditors = [...this.element.querySelectorAll("prose-mirror[name]")].filter(
         (pm) => pm.open || pm.hasAttribute("open") || pm.classList.contains("active"),
@@ -2681,7 +2861,11 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   static async #onSelectBioNote(event, target) {
     const noteKey = target.dataset.note;
     if (!noteKey || noteKey === this.#activeBioNote) return;
-    if (!BIO_NOTE_KEYS.some((n) => n.key === noteKey)) return;
+    const disableJournal = Boolean(getT20Setting("disableJournal", false));
+    const allowed = disableJournal
+      ? ["bio", "quickNotes"]
+      : ["bio", "diario", ...BIO_NOTE_KEYS.map((n) => n.key), "quickNotes"];
+    if (!allowed.includes(noteKey)) return;
     await this.#runWithEditorFlush(async () => {
       this.#activeBioNote = noteKey;
       await this.render({ force: true });
