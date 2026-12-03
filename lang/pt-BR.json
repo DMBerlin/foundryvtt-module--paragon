@@ -133,10 +133,18 @@
         "Wearable": "Vestuário e Equipamentos",
         "Consumables": "Consumíveis",
         "Treasure": "Tesouros"
+      },
+      "Sort": {
+        "Label": "Ordenar mochila",
+        "Equipped": "Equipados primeiro",
+        "Name": "Nome (A–Z)",
+        "Spaces": "Espaços (maior)"
       }
     },
     "Tabs": {
       "Inventory": "Inventário",
+      "Character": "Personagem",
+      "Summary": "Resumo",
       "Combat": "Combate",
       "Effects": "Efeitos",
       "Skills": "Perícias",
@@ -147,6 +155,7 @@
     "Combat": {
       "Abilities": "Atributos",
       "Base": "Base",
+      "MartialQualities": "Qualidades Marciais",
       "Checks": "Resistências & Iniciativa",
       "Attacks": "Ataques & Armas",
       "NoWeapons": "Nenhuma arma no inventário. Arraste armas dos compêndios para esta ficha.",

@@ -1,12 +1,14 @@
 import {
   ABILITY_KEYS,
   ABILITY_LABELS,
+  CHARACTER_SUBTABS,
   COMBAT_SKILL_KEYS,
   DEFAULT_WORN_LIMIT,
   DISPLAY_MODES,
   EFFECTS_FILTERS,
   INVENTORY_FILTERS,
   INVENTORY_ITEM_TYPES,
+  INVENTORY_SORTS,
   MIN_GRID_CELLS,
   MODULE_ID,
   QUICK_BELT_SLOTS,
@@ -451,7 +453,9 @@ async function promptSkillTrainingSelection(actor, powerName) {
 
 export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   #activeTab = "inventory";
+  #activeSubtab = "summary";
   #inventoryFilter = "all";
+  #inventorySort = "equipped";
   #inventoryView = "grid";
   #skillsFilter = "all";
   #skillsEditMode = false;
@@ -517,6 +521,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       toggleDisplayMode: ParagonCharacterSheet.#onToggleDisplayMode,
       openClassicSheet: ParagonCharacterSheet.#onOpenClassicSheet,
       switchTab: ParagonCharacterSheet.#onSwitchTab,
+      switchSubtab: ParagonCharacterSheet.#onSwitchSubtab,
       setInventoryFilter: ParagonCharacterSheet.#onSetInventoryFilter,
       toggleInventoryView: ParagonCharacterSheet.#onToggleInventoryView,
       pickPortrait: ParagonCharacterSheet.#onPickPortrait,
@@ -570,12 +575,14 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     sheet: {
       template: `modules/${MODULE_ID}/templates/paragon-sheet.hbs`,
       scrollable: [
-        ".paragon-wotr-grid",
+        ".paragon-shell-grid",
+        ".paragon-subtabs",
         ".paragon-col-hero",
         ".paragon-col-stage",
         ".paragon-bag-viewport",
         ".paragon-combat-layout",
         ".paragon-effects-layout",
+        ".paragon-summary-layout",
         ".paragon-m3-layout",
         ".paragon-bio-layout",
       ],
@@ -1239,9 +1246,22 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       };
     });
 
+    const compareInventory = (a, b) => {
+      if (this.#inventorySort === "name") {
+        return a.name.localeCompare(b.name, "pt-BR");
+      }
+      if (this.#inventorySort === "spaces") {
+        return computeStackSpaces(b) - computeStackSpaces(a) || a.name.localeCompare(b.name, "pt-BR");
+      }
+      return Number(isItemEquipped(b)) - Number(isItemEquipped(a)) || a.name.localeCompare(b.name, "pt-BR");
+    };
     const allInventory = actor.items
       .filter((i) => INVENTORY_ITEM_TYPES.includes(i.type))
-      .sort((a, b) => Number(isItemEquipped(b)) - Number(isItemEquipped(a)) || a.name.localeCompare(b.name, "pt-BR"));
+      .sort(compareInventory);
+    const inventorySorts = INVENTORY_SORTS.map((s) => ({
+      ...s,
+      selected: s.id === this.#inventorySort,
+    }));
 
     // Cosmetic client setting: hide only items actually rendered in a Paper Doll slot (never changes load or tab count)
     const hideEquippedInBackpack = Boolean(game.settings.get(MODULE_ID, SETTINGS.HIDE_EQUIPPED_IN_BACKPACK));
@@ -1376,6 +1396,12 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       count: counts[t.id] ?? null,
     }));
 
+    const characterSubtabs = CHARACTER_SUBTABS.map((st) => ({
+      ...st,
+      active: st.id === this.#activeSubtab,
+      count: st.id === "effects" || st.id === "powers" ? (counts[st.id] ?? null) : null,
+    }));
+
     const defenseAbilityOptions = ABILITY_KEYS.map((k) => ({
       value: k,
       label: ABILITY_LABELS[k].abbr,
@@ -1508,10 +1534,10 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const totalSpellDC = baseDC > 0 ? baseDC + castAttrMod : 10 + castAttrMod;
     const traits = buildTraitsContext(system);
 
-    // M4: Biography & Journal (enrich HTML only when Biography tab is active)
+    // M4: Biography & Journal (enrich HTML only when Biography sub-tab is active)
     const disableJournal = Boolean(getT20Setting("disableJournal", false));
     let biography = null;
-    if (this.#activeTab === "biography") {
+    if (this.#activeTab === "character" && this.#activeSubtab === "biography") {
       const detalhes = system.detalhes ?? {};
       const bioRaw = detalhes.biography?.value ?? "";
       const diarioRaw = detalhes.diario?.value ?? "";
@@ -1629,6 +1655,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       wornOverLimit: wornCount > wornLimit,
       hotbarSlots,
       inventoryFilters,
+      inventorySorts,
+      inventorySort: this.#inventorySort,
       inventoryView: this.#inventoryView,
       isGridView: this.#inventoryView === "grid",
       inventoryItems: filteredInventory,
@@ -1660,7 +1688,9 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       baseSpellDC: baseDC,
       totalSpellDC,
       tabs,
+      characterSubtabs,
       activeTab: this.#activeTab,
+      activeSubtab: this.#activeSubtab,
     };
   }
 
@@ -2320,6 +2350,16 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       });
     });
 
+    const invSortSelect = this.element.querySelector("select[data-paragon-inventory-sort]");
+    if (invSortSelect) {
+      invSortSelect.addEventListener("change", () => {
+        const nextSort = invSortSelect.value;
+        if (!nextSort || nextSort === this.#inventorySort) return;
+        this.#inventorySort = nextSort;
+        this.render();
+      });
+    }
+
     const oficioInput = this.element.querySelector("#paragon-oficio-input");
     if (oficioInput) {
       oficioInput.addEventListener("keydown", (ev) => {
@@ -2582,6 +2622,16 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     if (!tabId || tabId === this.#activeTab) return;
     await this.#runWithEditorFlush(async () => {
       this.#activeTab = tabId;
+      await this.render({ force: true });
+    });
+  }
+
+  static async #onSwitchSubtab(event, target) {
+    const subtabId = target.dataset.subtab;
+    if (!subtabId || (this.#activeTab === "character" && subtabId === this.#activeSubtab)) return;
+    await this.#runWithEditorFlush(async () => {
+      this.#activeTab = "character";
+      this.#activeSubtab = subtabId;
       await this.render({ force: true });
     });
   }
@@ -3160,41 +3210,49 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const navId = target?.dataset?.navId;
     if (!navType || !navId) return;
 
-    if (navType === "status") {
-      this.#combatConditionsCollapsed = false;
-      this.#focusTarget = { type: "status", id: navId };
-      this.#activeTab = "combat";
-      this.render();
-      return;
-    }
-
-    if (navType === "effect") {
-      this.#searchTerms.effects = "";
-      this.#effectsFilter = "all";
-      const model = buildEffectsModel(this.document, { editable: this.isEditable });
-      const targetEntry = model.all.find((e) => e.uuid === navId);
-      const targetSec = targetEntry?.visualSection || "active";
-      if (Object.hasOwn(this.#effectsCollapsed, targetSec)) {
-        this.#effectsCollapsed[targetSec] = false;
+    await this.#runWithEditorFlush(async () => {
+      if (navType === "status") {
+        this.#combatConditionsCollapsed = false;
+        this.#focusTarget = { type: "status", id: navId };
+        this.#activeTab = "character";
+        this.#activeSubtab = "combat";
+        await this.render({ force: true });
+        return;
       }
-      this.#focusTarget = { type: "effect", uuid: navId };
-      this.#activeTab = "effects";
-      this.render();
-    }
+
+      if (navType === "effect") {
+        this.#searchTerms.effects = "";
+        this.#effectsFilter = "all";
+        const model = buildEffectsModel(this.document, { editable: this.isEditable });
+        const targetEntry = model.all.find((e) => e.uuid === navId);
+        const targetSec = targetEntry?.visualSection || "active";
+        if (Object.hasOwn(this.#effectsCollapsed, targetSec)) {
+          this.#effectsCollapsed[targetSec] = false;
+        }
+        this.#focusTarget = { type: "effect", uuid: navId };
+        this.#activeTab = "character";
+        this.#activeSubtab = "effects";
+        await this.render({ force: true });
+      }
+    });
   }
 
-  static #onOpenActiveEffectsTab(event, target) {
-    if (target?.dataset?.overflowTarget === "combat") {
-      this.#combatConditionsCollapsed = false;
-      this.#activeTab = "combat";
-      this.render();
-      return;
-    }
-    this.#searchTerms.effects = "";
-    this.#effectsFilter = "active";
-    this.#effectsCollapsed.active = false;
-    this.#activeTab = "effects";
-    this.render();
+  static async #onOpenActiveEffectsTab(event, target) {
+    await this.#runWithEditorFlush(async () => {
+      if (target?.dataset?.overflowTarget === "combat") {
+        this.#combatConditionsCollapsed = false;
+        this.#activeTab = "character";
+        this.#activeSubtab = "combat";
+        await this.render({ force: true });
+        return;
+      }
+      this.#searchTerms.effects = "";
+      this.#effectsFilter = "active";
+      this.#effectsCollapsed.active = false;
+      this.#activeTab = "character";
+      this.#activeSubtab = "effects";
+      await this.render({ force: true });
+    });
   }
 
   static async #onEndSceneEffects() {

@@ -3656,3 +3656,312 @@
     animation: none;
   }
 }
+
+/* ==========================================================================
+   WotR Layout v2 — Phase 1: Persistent Hero Shell, 2-Level Nav, Martial & Summary
+   ========================================================================== */
+
+.paragon-shell-grid {
+  display: grid;
+  grid-template-columns: minmax(275px, 31%) minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.paragon-workspace {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  container-type: inline-size;
+  container-name: paragon-workspace;
+}
+
+.paragon-workspace > .paragon-m3-layout,
+.paragon-workspace > .paragon-effects-layout,
+.paragon-workspace > .paragon-combat-layout,
+.paragon-workspace > .paragon-bio-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+  overflow-y: auto;
+}
+
+.paragon-inv-workspace {
+  display: grid;
+  grid-template-columns: minmax(310px, 52%) minmax(280px, 48%);
+  height: 100%;
+  min-height: 0;
+}
+
+/* Compact temp PV/PM + movement footer inside persistent Hero Column */
+.paragon-hero-vital-row {
+  flex-wrap: wrap;
+  row-gap: 0.2rem;
+}
+
+.paragon-hero-vital-controls {
+  flex-wrap: wrap;
+  row-gap: 0.15rem;
+}
+
+.paragon-hero-vital-controls input.paragon-hero-temp {
+  width: 2.3rem;
+  height: 1.35rem;
+  margin-left: 0.15rem;
+  padding: 0 0.2rem;
+  text-align: center;
+  font-size: 0.72rem;
+  border-radius: 4px;
+  border: 1px dashed rgba(138, 198, 255, 0.38);
+  background: rgba(14, 9, 8, 0.45);
+  color: #b4dcff;
+}
+
+.paragon-hero-speed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  margin-top: 0.35rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--pg-border-faint);
+  font-size: 0.78rem;
+  color: var(--pg-text-muted);
+}
+
+.paragon-hero-speed i {
+  color: var(--pg-accent);
+  font-size: 0.78rem;
+}
+
+.paragon-hero-speed strong {
+  color: var(--pg-text-primary);
+  font-family: var(--pg-font-display);
+  font-size: 0.85rem;
+}
+
+/* Secondary WotR Sub-Tab Bar inside Personagem */
+.paragon-subtabs {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.45rem 1.2rem 0;
+  background: rgba(14, 9, 8, 0.45);
+  border-bottom: 1px solid var(--pg-border-faint);
+  overflow-x: auto;
+}
+
+.paragon-subtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  margin: 0;
+  padding: 0.42rem 0.78rem;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 5px 5px 0 0;
+  background: transparent;
+  color: var(--pg-text-muted);
+  font-family: var(--pg-font-display);
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+
+.paragon-subtab:hover {
+  color: var(--pg-text-primary);
+  background: rgba(243, 215, 150, 0.06);
+}
+
+.paragon-subtab.is-active {
+  color: var(--pg-accent-bright);
+  border-bottom-color: var(--pg-accent);
+  background: rgba(243, 215, 150, 0.1);
+}
+
+/* Backpack Non-Destructive Sort Bar */
+.paragon-bag-sort-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.22rem 0.5rem;
+  border-radius: 5px;
+  background: rgba(14, 9, 8, 0.42);
+  border: 1px solid var(--pg-border-faint);
+  color: var(--pg-text-muted);
+  font-size: 0.74rem;
+}
+
+.paragon-bag-sort-select {
+  flex: 1 1 auto;
+  height: 1.45rem;
+  background: transparent;
+  border: none;
+  color: var(--pg-text-prose);
+  font-size: 0.76rem;
+  padding: 0;
+  cursor: pointer;
+}
+
+.paragon-bag-sort-select option {
+  background: #1b110e;
+  color: var(--pg-text-primary);
+}
+
+/* Editorial Hairline Restraint inside Workspace (WotR Screen 4 / 10) */
+.paragon-workspace .paragon-panel {
+  background: rgba(18, 11, 9, 0.34);
+  border: none;
+  border-top: 1px solid var(--pg-border-faint);
+  border-radius: 0;
+  padding: 0.75rem 0.2rem 0.4rem;
+  box-shadow: none;
+}
+
+.paragon-workspace .paragon-panel:first-child {
+  border-top: none;
+  padding-top: 0.2rem;
+}
+
+.paragon-workspace .paragon-panel-header {
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--pg-border-faint);
+}
+
+/* Martial 2-Column Combat Layout (WotR Screen 4) */
+.paragon-martial-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.1rem;
+  align-items: start;
+}
+
+.paragon-martial-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.paragon-defense-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+}
+
+.paragon-defense-inline strong {
+  font-family: var(--pg-font-display);
+  font-size: 1rem;
+  color: var(--pg-accent);
+  min-width: 1.5rem;
+  text-align: center;
+}
+
+.paragon-defense-inline select,
+.paragon-defense-inline input {
+  height: 1.5rem;
+  font-size: 0.76rem;
+  background: rgba(0, 0, 0, 0.36);
+  border: 1px solid var(--pg-border-faint);
+  border-radius: 4px;
+  color: var(--pg-text-primary);
+  padding: 0 0.3rem;
+}
+
+.paragon-defense-inline input {
+  width: 2.8rem;
+  text-align: center;
+}
+
+.paragon-martial-traits {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--pg-border-faint);
+}
+
+/* Summary Sub-Tab Top 2-Column Grid (WotR Screen 2) */
+.paragon-summary-top-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.paragon-traits-box.is-inline {
+  margin-top: 0.35rem;
+  padding: 0;
+  background: transparent;
+  border: none;
+}
+
+.paragon-summary-effects {
+  margin-top: 0.55rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--pg-border-faint);
+}
+
+/* Responsive Container Queries for Persistent Shell */
+@container paragon-content (max-width: 1120px) {
+  .paragon-shell-grid {
+    grid-template-columns: minmax(235px, 260px) minmax(0, 1fr);
+  }
+}
+
+@container paragon-workspace (max-width: 680px) {
+  .paragon-inv-workspace,
+  .paragon-martial-grid,
+  .paragon-summary-top-grid {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+}
+
+@container paragon-content (max-width: 960px) {
+  .paragon-shell-grid {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .paragon-shell-grid > .paragon-col-hero {
+    flex: 0 0 auto;
+    height: auto;
+    overflow: visible;
+    border-right: none;
+    border-bottom: 1px solid var(--pg-border-faint);
+  }
+
+  .paragon-workspace {
+    flex: 1 0 auto;
+    height: auto;
+    overflow: visible;
+  }
+
+  .paragon-workspace > .paragon-m3-layout,
+  .paragon-workspace > .paragon-effects-layout,
+  .paragon-workspace > .paragon-combat-layout,
+  .paragon-workspace > .paragon-bio-layout {
+    overflow-y: visible;
+    scrollbar-gutter: auto;
+  }
+
+  .paragon-inv-workspace {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+  }
+}
