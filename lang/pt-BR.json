@@ -259,6 +259,11 @@
       "PreparedOnly": "Preparadas",
       "PreparedTray": "Magias Preparadas",
       "NoPrepared": "Nenhuma preparada",
+      "Favorite": "Favorita",
+      "FavoritesOnly": "Favoritas",
+      "FavoritesTray": "Magias Favoritas",
+      "NoFavorites": "Nenhuma favorita",
+      "NoMatch": "Nenhuma magia corresponde à busca.",
       "Empty": "Nenhuma magia neste grimório. Arraste magias dos compêndios para esta ficha."
     },
     "Biography": {
@@ -311,6 +316,7 @@
       "Price": "Preço",
       "NoDescription": "Sem descrição registrada.",
       "PinHint": "Clique do meio ou pressione T para fixar e rolar",
+      "ClosePinned": "Fechar",
       "HintEquippable": "Clique: equipar/desequipar · Botão direito: opções · Arraste para slot ou hotbar",
       "HintRollWeapon": "Clique: rolar ataque · Botão direito: opções",
       "HintUsePower": "Clique: usar poder · Botão direito: opções · Arraste para a hotbar",

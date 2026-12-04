@@ -1483,11 +1483,22 @@
                   <i class="fa-solid fa-sun"></i>
                   <span>{{localize "PARAGON.Spells.PreparedOnly"}}</span>
                 </button>
+              {{else}}
+                <button
+                  type="button"
+                  class="paragon-toolbar-btn is-accent {{#if spellsFavoritesOnly}}is-active{{/if}}"
+                  data-action="toggleSpellsFavoriteFilter"
+                  aria-pressed="{{#if spellsFavoritesOnly}}true{{else}}false{{/if}}"
+                  title="{{localize 'PARAGON.Spells.FavoritesOnly'}}"
+                >
+                  <i class="fa-solid fa-star"></i>
+                  <span>{{localize "PARAGON.Spells.FavoritesOnly"}}</span>
+                </button>
               {{/if}}
             </div>
           </div>
 
-          <div class="paragon-spells-summary-row {{#unless isPreparationCaster}}is-dc-only{{/unless}}">
+          <div class="paragon-spells-summary-row">
             {{#if isPreparationCaster}}
               <section class="paragon-prepared-tray">
                 <span class="paragon-prepared-tray-label">
@@ -1514,6 +1525,34 @@
                   </div>
                 {{else}}
                   <span class="paragon-muted paragon-prepared-empty">{{localize "PARAGON.Spells.NoPrepared"}}</span>
+                {{/if}}
+              </section>
+            {{else}}
+              <section class="paragon-prepared-tray is-favorites">
+                <span class="paragon-prepared-tray-label">
+                  <i class="fa-solid fa-star"></i>
+                  <span>{{localize "PARAGON.Spells.FavoritesTray"}}</span>
+                </span>
+                {{#if favoriteSpells.length}}
+                  <div class="paragon-prepared-orbs">
+                    {{#each favoriteSpells as |fs|}}
+                      <button
+                        type="button"
+                        class="paragon-prepared-orb draggable"
+                        draggable="true"
+                        data-item-id="{{fs.id}}"
+                        data-paragon-tooltip="item"
+                        data-tooltip-action="rollItem"
+                        data-action="rollItem"
+                        aria-label="{{fs.name}}"
+                      >
+                        <img src="{{fs.img}}" alt="" draggable="false" />
+                        <span class="paragon-prepared-circle" aria-hidden="true">{{fs.circle}}</span>
+                      </button>
+                    {{/each}}
+                  </div>
+                {{else}}
+                  <span class="paragon-muted paragon-prepared-empty">{{localize "PARAGON.Spells.NoFavorites"}}</span>
                 {{/if}}
               </section>
             {{/if}}
@@ -1561,7 +1600,7 @@
                 <ul class="paragon-tile-grid is-spells">
                   {{#each group.items as |spell|}}
                     <li
-                      class="paragon-tile is-spell draggable {{#if spell.prepared}}is-prepared{{/if}}"
+                      class="paragon-tile is-spell draggable {{#if spell.prepared}}is-prepared{{/if}} {{#if spell.favorite}}is-favorite{{/if}}"
                       draggable="true"
                       data-item-id="{{spell.id}}"
                       data-search-scope="spells"
@@ -1604,6 +1643,18 @@
                           >
                             <i class="fa-solid fa-sun"></i>
                           </button>
+                        {{else if spell.canFavorite}}
+                          <button
+                            type="button"
+                            class="paragon-spell-prep is-favorite {{#if spell.favorite}}is-active{{/if}}"
+                            data-action="toggleSpellFavorite"
+                            aria-pressed="{{#if spell.favorite}}true{{else}}false{{/if}}"
+                            title="{{localize 'PARAGON.Spells.Favorite'}}"
+                            aria-label="{{localize 'PARAGON.Spells.Favorite'}} {{spell.name}}"
+                            {{disabled (not ../../editable)}}
+                          >
+                            <i class="{{#if spell.favorite}}fa-solid{{else}}fa-regular{{/if}} fa-star"></i>
+                          </button>
                         {{/if}}
                         <button type="button" class="paragon-tile-edit" data-action="editItem" title="{{localize 'T20.Edit'}}" aria-label="{{localize 'T20.Edit'}} {{spell.name}}">
                           <i class="fa-solid fa-pen"></i>
@@ -1613,12 +1664,20 @@
                   {{/each}}
                 </ul>
               {{else}}
-                <p class="paragon-empty-note">{{localize "PARAGON.Spells.Empty"}}</p>
+                <p class="paragon-empty-note">
+                  {{#if ../spellsPreparedOnly}}
+                    {{localize "PARAGON.Spells.NoPrepared"}}
+                  {{else if ../spellsFavoritesOnly}}
+                    {{localize "PARAGON.Spells.NoFavorites"}}
+                  {{else}}
+                    {{localize "PARAGON.Spells.Empty"}}
+                  {{/if}}
+                </p>
               {{/if}}
             </section>
           {{/each}}
           <section class="paragon-panel" data-search-empty="spells" hidden>
-            <p class="paragon-empty-note">{{localize "PARAGON.Spells.Empty"}}</p>
+            <p class="paragon-empty-note">{{localize "PARAGON.Spells.NoMatch"}}</p>
           </section>
         {{else}}
           <section class="paragon-panel">
@@ -1631,7 +1690,15 @@
                 </button>
               {{/if}}
             </header>
-            <p class="paragon-empty-note">{{localize "PARAGON.Spells.Empty"}}</p>
+            <p class="paragon-empty-note">
+              {{#if spellsPreparedOnly}}
+                {{localize "PARAGON.Spells.NoPrepared"}}
+              {{else if spellsFavoritesOnly}}
+                {{localize "PARAGON.Spells.NoFavorites"}}
+              {{else}}
+                {{localize "PARAGON.Spells.Empty"}}
+              {{/if}}
+            </p>
           </section>
         {{/if}}
       </div>

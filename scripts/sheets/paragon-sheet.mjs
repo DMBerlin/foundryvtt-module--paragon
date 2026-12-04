@@ -532,6 +532,9 @@ async function promptSkillTrainingSelection(actor, powerName) {
   return valid.length ? valid : null;
 }
 
+let nextPinnedTooltipZ = 10050;
+const favoriteToggleQueues = new Map();
+
 export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   #activeTab = "inventory";
   #activeSubtab = "summary";
@@ -544,6 +547,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #powersCollapsed = new Set();
   #spellsCircle = "all";
   #spellsPreparedOnly = false;
+  #spellsFavoritesOnly = false;
   #activeBioNote = "bio";
   #effectsFilter = "all";
   #effectsCollapsed = { active: false, onuse: false, passive: true, inactive: true };
@@ -556,6 +560,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #tooltipToken = 0;
   #tooltipTarget = null;
   #lockedTooltips = new Set();
+  #lockedTooltipCleanups = new WeakMap();
   #pendingStatuses = new Set();
   #editorSaves = new Map();
   #pendingFieldSave = null;
@@ -656,8 +661,10 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       createPower: ParagonCharacterSheet.#onCreatePower,
       setSpellsCircle: ParagonCharacterSheet.#onSetSpellsCircle,
       toggleSpellsPreparedFilter: ParagonCharacterSheet.#onToggleSpellsPreparedFilter,
+      toggleSpellsFavoriteFilter: ParagonCharacterSheet.#onToggleSpellsFavoriteFilter,
       createSpell: ParagonCharacterSheet.#onCreateSpell,
       toggleSpellPrepared: ParagonCharacterSheet.#onToggleSpellPrepared,
+      toggleSpellFavorite: ParagonCharacterSheet.#onToggleSpellFavorite,
       syncSpellDC: ParagonCharacterSheet.#onSyncSpellDC,
       selectBioNote: ParagonCharacterSheet.#onSelectBioNote,
     },
@@ -741,13 +748,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     if (activeEl?.matches?.("input, textarea, select, [contenteditable]")) return false;
     for (const app of foundry.applications.instances.values()) {
       if (!(app instanceof ParagonCharacterSheet)) continue;
-      if (!app.#tooltipTarget || game.tooltip?.element !== app.#tooltipTarget) continue;
-      if (typeof game.tooltip?.lockTooltip === "function") {
-        const locked = game.tooltip.lockTooltip();
-        if (locked) app.#trackLockedTooltip(locked);
-        else app.#trackOwnLockedTooltips();
-        return true;
-      }
+      if (app.#pinActiveTooltip({ focusClose: true })) return true;
     }
     return false;
   }
@@ -846,21 +847,179 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     }
   }
 
-  #trackLockedTooltip(lockedEl) {
-    for (const existing of this.#lockedTooltips) {
-      if (!existing.isConnected) this.#lockedTooltips.delete(existing);
+  #clampLockedTooltip(lockedEl) {
+    if (!lockedEl?.isConnected) return;
+    const rect = lockedEl.getBoundingClientRect();
+    const maxLeft = Math.max(8, window.innerWidth - rect.width - 8);
+    const maxTop = Math.max(8, window.innerHeight - rect.height - 8);
+    const nextLeft = Math.min(maxLeft, Math.max(8, rect.left));
+    const nextTop = Math.min(maxTop, Math.max(8, rect.top));
+    if (Math.abs(nextLeft - rect.left) > 0.5 || Math.abs(nextTop - rect.top) > 0.5) {
+      lockedEl.style.left = `${Math.round(nextLeft)}px`;
+      lockedEl.style.top = `${Math.round(nextTop)}px`;
+      lockedEl.style.right = "auto";
+      lockedEl.style.bottom = "auto";
+      lockedEl.style.transform = "none";
     }
-    if (lockedEl?.isConnected) this.#lockedTooltips.add(lockedEl);
   }
 
-  #trackOwnLockedTooltips() {
-    requestAnimationFrame(() => {
-      const selector = `.locked-tooltip.paragon-item-tooltip [data-paragon-sheet="${CSS.escape(this.id)}"]`;
-      document.querySelectorAll(selector).forEach((card) => {
-        const clone = card.closest(".locked-tooltip");
-        if (clone) this.#trackLockedTooltip(clone);
+  #enhanceLockedTooltip(lockedEl, { focusClose = false, priorFocus = null } = {}) {
+    if (!lockedEl?.isConnected || lockedEl.dataset.paragonPinned === "1") return;
+    lockedEl.dataset.paragonPinned = "1";
+    lockedEl.classList.add("is-paragon-pinned");
+
+    const bringToFront = () => {
+      const current = Number(window.getComputedStyle(lockedEl).zIndex) || 0;
+      if (current >= nextPinnedTooltipZ) nextPinnedTooltipZ = current;
+      lockedEl.style.zIndex = String(++nextPinnedTooltipZ);
+    };
+    bringToFront();
+
+    let activeDragCleanup = null;
+    const stopDrag = () => {
+      if (typeof activeDragCleanup === "function") {
+        activeDragCleanup();
+        activeDragCleanup = null;
+      }
+    };
+
+    const dismiss = () => {
+      const hadFocus = lockedEl.contains(document.activeElement);
+      stopDrag();
+      this.#lockedTooltips.delete(lockedEl);
+      if (lockedEl.isConnected) lockedEl.remove();
+      if (hadFocus && priorFocus?.isConnected && typeof priorFocus.focus === "function") {
+        priorFocus.focus({ preventScroll: true });
+      }
+    };
+
+    this.#lockedTooltipCleanups.set(lockedEl, stopDrag);
+
+    let closeBtn = null;
+    const headEl = lockedEl.querySelector(".pg-tt-head");
+    if (headEl) {
+      headEl.addEventListener("dragstart", (ev) => ev.preventDefault());
+      closeBtn = headEl.querySelector(".pg-tt-close");
+      if (!closeBtn) {
+        const closeLabel = game.i18n.localize("PARAGON.Tooltip.ClosePinned");
+        closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "pg-tt-close";
+        closeBtn.title = closeLabel;
+        closeBtn.setAttribute("aria-label", closeLabel);
+        closeBtn.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
+        closeBtn.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+        closeBtn.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          dismiss();
+        });
+        headEl.appendChild(closeBtn);
+      }
+
+      headEl.addEventListener("pointerdown", (ev) => {
+        if (ev.button !== 0) return;
+        if (ev.target.closest?.(".pg-tt-close, a, button, input, select")) return;
+        ev.preventDefault();
+        bringToFront();
+        stopDrag();
+
+        const rect = lockedEl.getBoundingClientRect();
+        const offsetX = ev.clientX - rect.left;
+        const offsetY = ev.clientY - rect.top;
+        const dragPointerId = ev.pointerId;
+
+        lockedEl.style.left = `${rect.left}px`;
+        lockedEl.style.top = `${rect.top}px`;
+        lockedEl.style.right = "auto";
+        lockedEl.style.bottom = "auto";
+        lockedEl.style.transform = "none";
+        lockedEl.classList.add("is-dragging");
+
+        const onMove = (moveEv) => {
+          if (moveEv.pointerId !== dragPointerId) return;
+          if (!lockedEl.isConnected) {
+            stopDrag();
+            return;
+          }
+          const liveRect = lockedEl.getBoundingClientRect();
+          const maxLeft = Math.max(8, window.innerWidth - liveRect.width - 8);
+          const maxTop = Math.max(8, window.innerHeight - liveRect.height - 8);
+          const nextLeft = Math.min(maxLeft, Math.max(8, moveEv.clientX - offsetX));
+          const nextTop = Math.min(maxTop, Math.max(8, moveEv.clientY - offsetY));
+          lockedEl.style.left = `${Math.round(nextLeft)}px`;
+          lockedEl.style.top = `${Math.round(nextTop)}px`;
+        };
+
+        const onEnd = (endEv) => {
+          if (endEv.pointerId !== dragPointerId) return;
+          stopDrag();
+        };
+
+        activeDragCleanup = () => {
+          lockedEl.classList.remove("is-dragging");
+          window.removeEventListener("pointermove", onMove, true);
+          window.removeEventListener("pointerup", onEnd, true);
+          window.removeEventListener("pointercancel", onEnd, true);
+          window.removeEventListener("blur", stopDrag);
+        };
+
+        window.addEventListener("pointermove", onMove, true);
+        window.addEventListener("pointerup", onEnd, true);
+        window.addEventListener("pointercancel", onEnd, true);
+        window.addEventListener("blur", stopDrag);
       });
+    }
+
+    lockedEl.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      dismiss();
     });
+    lockedEl.addEventListener("pointerdown", () => bringToFront());
+    this.#clampLockedTooltip(lockedEl);
+    if (focusClose && closeBtn) {
+      closeBtn.focus({ preventScroll: true });
+    }
+  }
+
+  #trackLockedTooltip(lockedEl, options) {
+    for (const existing of this.#lockedTooltips) {
+      if (!existing.isConnected) {
+        this.#lockedTooltipCleanups.get(existing)?.();
+        this.#lockedTooltips.delete(existing);
+      }
+    }
+    if (lockedEl?.isConnected) {
+      this.#lockedTooltips.add(lockedEl);
+      this.#enhanceLockedTooltip(lockedEl, options);
+    }
+  }
+
+  #pinActiveTooltip({ focusClose = false } = {}) {
+    if (!this.rendered || !this.#tooltipTarget || game.tooltip?.element !== this.#tooltipTarget) return false;
+    const tipEl = game.tooltip?.tooltip;
+    if (!tipEl || !tipEl.classList.contains("paragon-item-tooltip") || !tipEl.classList.contains("active")) return false;
+    const cardSource = tipEl.querySelector(".pg-tt-card");
+    if (!cardSource) return false;
+
+    const priorFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const rect = tipEl.getBoundingClientRect();
+    const pinnedEl = document.createElement("aside");
+    pinnedEl.className = "paragon-pinned-tooltip paragon-item-tooltip is-paragon-pinned";
+    pinnedEl.setAttribute("role", "dialog");
+    const titleText = cardSource.querySelector(".pg-tt-name")?.textContent?.trim();
+    if (titleText) pinnedEl.setAttribute("aria-label", titleText);
+    pinnedEl.style.setProperty("--pg-pinned-width", `${Math.round(rect.width)}px`);
+    pinnedEl.style.left = `${Math.round(rect.left)}px`;
+    pinnedEl.style.top = `${Math.round(rect.top)}px`;
+    pinnedEl.appendChild(cardSource.cloneNode(true));
+    document.body.appendChild(pinnedEl);
+
+    this.#cancelItemTooltip();
+    this.#trackLockedTooltip(pinnedEl, { focusClose, priorFocus });
+    return true;
   }
 
   #scheduleItemTooltip(el, itemId) {
@@ -1004,13 +1163,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     this.#lastStagePv = null;
     this.#pendingHitFeedback = null;
     for (const lockedEl of this.#lockedTooltips) {
-      if (lockedEl.isConnected) {
-        if (typeof game.tooltip?.dismissLockedTooltip === "function") {
-          game.tooltip.dismissLockedTooltip(lockedEl);
-        } else {
-          lockedEl.remove();
-        }
-      }
+      this.#lockedTooltipCleanups.get(lockedEl)?.();
+      if (lockedEl.isConnected) lockedEl.remove();
     }
     this.#lockedTooltips.clear();
     if (this.#resizeListener) {
@@ -1643,6 +1797,10 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const isPreparationCaster = Boolean(actor.getFlag("tormenta20", "mago"))
       || rawSpells.some((item) => item.system?.tipo !== "eng" && Boolean(item.system?.preparada));
     if (!isPreparationCaster) this.#spellsPreparedOnly = false;
+    else this.#spellsFavoritesOnly = false;
+    const rawFavFlag = actor.getFlag(MODULE_ID, "favoriteSpells");
+    const favoriteSpellIds = new Set(Array.isArray(rawFavFlag) ? rawFavFlag.map(String) : []);
+
     const allSpells = rawSpells.map((item) => {
       const circle = Math.max(1, Math.min(5, Number(item.system?.circulo) || 1));
       const schoolKey = item.system?.escola;
@@ -1650,6 +1808,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         || (schoolKey && CONFIG.T20?.spellSchools?.[schoolKey] ? game.i18n.localize(CONFIG.T20.spellSchools[schoolKey]) : schoolKey || "");
       const saveCD = Number(item.system?.resistencia?.cd) || null;
       const canPrepare = isPreparationCaster && item.system?.tipo !== "eng";
+      const canFavorite = !isPreparationCaster;
       return {
         id: item.id,
         name: item.name,
@@ -1659,6 +1818,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         activation: formatActivationSummary(item),
         prepared: canPrepare && Boolean(item.system?.preparada),
         canPrepare,
+        favorite: canFavorite && favoriteSpellIds.has(item.id),
+        canFavorite,
         saveCD,
       };
     });
@@ -1666,6 +1827,12 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const preparedSpells = isPreparationCaster
       ? allSpells
           .filter((s) => s.canPrepare && s.prepared)
+          .sort((a, b) => a.circle - b.circle || a.name.localeCompare(b.name, "pt-BR"))
+      : [];
+
+    const favoriteSpells = !isPreparationCaster
+      ? allSpells
+          .filter((s) => s.favorite)
           .sort((a, b) => a.circle - b.circle || a.name.localeCompare(b.name, "pt-BR"))
       : [];
 
@@ -1697,7 +1864,9 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       .filter((c) => this.#spellsCircle === "all" || this.#spellsCircle === String(c))
       .map((c) => {
         const items = allSpells
-          .filter((s) => s.circle === c && (!this.#spellsPreparedOnly || s.prepared))
+          .filter((s) => s.circle === c
+            && (!this.#spellsPreparedOnly || s.prepared)
+            && (!this.#spellsFavoritesOnly || s.favorite))
           .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
         return {
           circle: c,
@@ -1928,9 +2097,11 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       spellCircleFilters,
       spellGroups,
       preparedSpells,
+      favoriteSpells,
       spellsSearch: this.#searchTerms.spells,
       isPreparationCaster,
       spellsPreparedOnly: this.#spellsPreparedOnly,
+      spellsFavoritesOnly: this.#spellsFavoritesOnly,
       biography,
       castAbilityKey: castAttrKey || "",
       baseSpellDC: baseDC,
@@ -2186,7 +2357,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         }
       }
       if (!groupRows.length) {
-        groupEl.hidden = Boolean(needle);
+        groupEl.hidden = Boolean(needle && rows.length > 0);
         return;
       }
       const visible = groupRows.filter((r) => !r.hidden).length;
@@ -2196,7 +2367,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     });
     const emptyEl = this.element.querySelector(`[data-search-empty="${scope}"]`);
     if (emptyEl) {
-      emptyEl.hidden = !(needle && totalVisible === 0);
+      emptyEl.hidden = !(needle && rows.length > 0 && totalVisible === 0);
     }
   }
 
@@ -2568,7 +2739,12 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     this.#lastStagePv = { uuid: this.document.uuid, total: this.#readCurrentPvTotal() };
 
     if (!this.#resizeListener) {
-      this.#resizeListener = () => this.updateFullscreenBounds();
+      this.#resizeListener = () => {
+        this.updateFullscreenBounds();
+        for (const lockedEl of this.#lockedTooltips) {
+          if (lockedEl.isConnected) this.#clampLockedTooltip(lockedEl);
+        }
+      };
       window.addEventListener("resize", this.#resizeListener);
     }
 
@@ -2667,19 +2843,24 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       });
     }
 
-    // Rich CRPG hover tooltip for items & effects (middle-click pins via Foundry's lockTooltip)
+    // Rich CRPG hover tooltip for items & effects (T or middle-click pins as an independent draggable card)
     this.element.querySelectorAll("[data-paragon-tooltip='item'][data-item-id]").forEach((el) => {
       el.addEventListener("pointerenter", (ev) => {
         if (ev.buttons !== 0) return;
         this.#scheduleItemTooltip(el, el.dataset.itemId);
       });
       el.addEventListener("pointerleave", () => this.#cancelItemTooltip());
-      el.addEventListener("pointerdown", (ev) => {
-        if (ev.button === 1) return;
-        this.#cancelItemTooltip();
+      el.addEventListener("mousedown", (ev) => {
+        if (ev.button === 1) ev.preventDefault();
       });
-      el.addEventListener("pointerup", (ev) => {
-        if (ev.button === 1) this.#trackOwnLockedTooltips();
+      el.addEventListener("pointerdown", (ev) => {
+        if (ev.button === 1) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (!this.#pinActiveTooltip()) this.#cancelItemTooltip();
+          return;
+        }
+        this.#cancelItemTooltip();
       });
       el.addEventListener("dragstart", () => this.#cancelItemTooltip());
     });
@@ -2690,12 +2871,17 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         this.#scheduleEffectTooltip(el, el.dataset.effectUuid);
       });
       el.addEventListener("pointerleave", () => this.#cancelItemTooltip());
-      el.addEventListener("pointerdown", (ev) => {
-        if (ev.button === 1) return;
-        this.#cancelItemTooltip();
+      el.addEventListener("mousedown", (ev) => {
+        if (ev.button === 1) ev.preventDefault();
       });
-      el.addEventListener("pointerup", (ev) => {
-        if (ev.button === 1) this.#trackOwnLockedTooltips();
+      el.addEventListener("pointerdown", (ev) => {
+        if (ev.button === 1) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (!this.#pinActiveTooltip()) this.#cancelItemTooltip();
+          return;
+        }
+        this.#cancelItemTooltip();
       });
     });
 
@@ -3801,6 +3987,11 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     this.render();
   }
 
+  static #onToggleSpellsFavoriteFilter() {
+    this.#spellsFavoritesOnly = !this.#spellsFavoritesOnly;
+    this.render();
+  }
+
   static async #onCreateSpell(event, target) {
     if (!this.isEditable) return;
     const circle = Math.max(1, Math.min(5, Number(target.dataset.circle) || 1));
@@ -3826,6 +4017,37 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const item = this.document.items.get(itemId);
     if (!item || item.type !== "magia") return;
     await item.update({ "system.preparada": !item.system?.preparada });
+  }
+
+  static async #onToggleSpellFavorite(event, target) {
+    if (!this.isEditable) return;
+    const itemId = target.closest("[data-item-id]")?.dataset.itemId;
+    const actor = this.document;
+    const item = actor.items.get(itemId);
+    if (!item || item.type !== "magia") return;
+    const queueKey = actor.uuid || actor.id;
+    const prev = favoriteToggleQueues.get(queueKey) ?? Promise.resolve();
+    const nextRun = prev
+      .catch(() => {})
+      .then(async () => {
+        const liveItem = actor.items.get(itemId);
+        if (!liveItem || liveItem.type !== "magia") return;
+        const validSpellIds = new Set((actor.itemTypes.magia ?? []).map((m) => m.id));
+        const raw = actor.getFlag(MODULE_ID, "favoriteSpells");
+        const next = new Set(
+          (Array.isArray(raw) ? raw.map(String) : []).filter((id) => validSpellIds.has(id)),
+        );
+        if (next.has(liveItem.id)) next.delete(liveItem.id);
+        else next.add(liveItem.id);
+        await actor.setFlag(MODULE_ID, "favoriteSpells", [...next]);
+      })
+      .finally(() => {
+        if (favoriteToggleQueues.get(queueKey) === nextRun) {
+          favoriteToggleQueues.delete(queueKey);
+        }
+      });
+    favoriteToggleQueues.set(queueKey, nextRun);
+    await nextRun;
   }
 
   static async #onSyncSpellDC() {
