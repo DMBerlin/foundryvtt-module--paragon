@@ -155,13 +155,15 @@
     "Combat": {
       "Abilities": "Atributos",
       "Base": "Base",
-      "MartialQualities": "Qualidades Marciais",
+      "Saves": "Resistências",
       "Checks": "Resistências & Iniciativa",
       "Attacks": "Ataques & Armas",
       "NoWeapons": "Nenhuma arma equipada. Equipe uma arma no Inventário para atacar.",
       "Equipped": "Equipada",
       "Effects": "Efeitos Ativos",
       "Conditions": "Condições",
+      "ConditionSearch": "Buscar condição...",
+      "ConditionNoMatch": "Nenhuma condição encontrada.",
       "ConditionSuppressed": "Suprimida por imunidade ou condição superior",
       "ConditionExternal": "Aplicada por item, magia ou outra condição (gerencie em Efeitos Ativos)",
       "NoEffects": "Nenhum efeito ativo no personagem.",
@@ -256,6 +258,7 @@
       "Prepared": "Preparada",
       "PreparedOnly": "Preparadas",
       "PreparedTray": "Magias Preparadas",
+      "NoPrepared": "Nenhuma preparada",
       "Empty": "Nenhuma magia neste grimório. Arraste magias dos compêndios para esta ficha."
     },
     "Biography": {

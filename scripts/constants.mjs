@@ -59,7 +59,6 @@ export const ABILITY_LABELS = Object.freeze({
   car: { abbr: "CAR", full: "PARAGON.Abilities.car" },
 });
 
-export const COMBAT_SKILL_KEYS = Object.freeze(["inic", "perc", "fort", "refl", "vont"]);
 export const SAVE_SKILL_KEYS = Object.freeze(["fort", "refl", "vont"]);
 export const INVENTORY_ITEM_TYPES = Object.freeze(["arma", "equipamento", "consumivel", "tesouro"]);
 export const MIN_GRID_CELLS = 36;

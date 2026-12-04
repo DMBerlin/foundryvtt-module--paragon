@@ -2,7 +2,6 @@ import {
   ABILITY_KEYS,
   ABILITY_LABELS,
   CHARACTER_SUBTABS,
-  COMBAT_SKILL_KEYS,
   DEFAULT_WORN_LIMIT,
   DISPLAY_MODES,
   EFFECTS_FILTERS,
@@ -550,7 +549,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #effectsCollapsed = { active: false, onuse: false, passive: true, inactive: true };
   #combatConditionsCollapsed = false;
   #focusTarget = null;
-  #searchTerms = { skills: "", powers: "", spells: "", effects: "" };
+  #searchTerms = { skills: "", powers: "", spells: "", effects: "", conditions: "" };
   #windowedPosition = null;
   #resizeListener = null;
   #tooltipTimer = null;
@@ -1234,7 +1233,6 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     };
 
     const saveSkills = SAVE_SKILL_KEYS.map(mapSkill).filter(Boolean);
-    const combatSkills = COMBAT_SKILL_KEYS.map(mapSkill).filter(Boolean);
 
     const weapons = (actor.itemTypes.arma ?? [])
       .filter((item) => isItemEquipped(item))
@@ -1675,7 +1673,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       {
         key: "all",
         label: game.i18n.localize("PARAGON.Spells.AllCircles"),
-        shortLabel: "★",
+        shortLabel: "",
         isAll: true,
         active: this.#spellsCircle === "all",
         hasSpells: allSpells.length > 0,
@@ -1891,7 +1889,6 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       showPlatinum,
       abilities,
       saveSkills,
-      combatSkills,
       weapons,
       featuredWeapon,
       offHandPreview: offHandItem && !twoHandedOccupied
@@ -1918,6 +1915,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       combatActiveEffects: effectsModel.sections.active,
       sustainedEffects: effectsModel.sustainedEffects,
       combatConditionsCollapsed: this.#combatConditionsCollapsed,
+      conditionsSearch: this.#searchTerms.conditions,
       activeConditionCount: conditions.filter((c) => c.active).length,
       conditions,
       skillsList: filteredSkills,

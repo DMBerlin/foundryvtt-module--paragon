@@ -1877,12 +1877,6 @@
   color: var(--pg-accent);
 }
 
-.paragon-checks-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
-  gap: 0.5rem;
-}
-
 .paragon-check-pill {
   display: flex;
   align-items: center;
@@ -2478,6 +2472,11 @@
   gap: 0.35rem;
 }
 
+.paragon-conditions-search {
+  width: 100%;
+  margin-bottom: 0.55rem;
+}
+
 .paragon-condition-pill {
   display: flex;
   align-items: center;
@@ -2491,6 +2490,10 @@
   font-size: 0.76rem;
   text-align: left;
   cursor: pointer;
+}
+
+.paragon-condition-pill[hidden] {
+  display: none;
 }
 
 .paragon-condition-pill:hover {
@@ -2557,6 +2560,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+  min-height: 3.1rem;
   padding: 0.5rem 0.7rem;
   background: var(--pg-surface);
   border: 1px solid var(--pg-border-faint);
@@ -2567,8 +2571,9 @@
 .paragon-search-box {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.22rem 0.55rem;
+  gap: 0.45rem;
+  height: 2rem;
+  padding: 0 0.6rem;
   background: rgba(0, 0, 0, 0.34);
   border: 1px solid var(--pg-border-faint);
   border-radius: 5px;
@@ -2579,19 +2584,33 @@
 .paragon-search-box i {
   font-size: 0.76rem;
   color: var(--pg-text-muted);
+  margin: 0;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .paragon-search-box input {
   width: 100%;
-  height: 1.45rem;
+  height: 100%;
   background: transparent;
   border: none;
   color: var(--pg-text-primary);
   font-size: 0.84rem;
   padding: 0;
+  line-height: 1.2;
 }
 
-.paragon-search-box input:focus {
+.paragon-search-box:focus-within {
+  border-color: var(--pg-accent);
+  background: rgba(0, 0, 0, 0.44);
+  box-shadow: 0 0 0 1px rgba(243, 215, 150, 0.42);
+}
+
+.paragon-search-box input:focus,
+.paragon-search-box input:focus-visible {
+  outline: none;
   box-shadow: none;
 }
 
@@ -2600,7 +2619,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.28rem;
+  gap: 0.3rem;
   margin-left: auto;
 }
 
@@ -2608,16 +2627,28 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.32rem;
-  height: 1.85rem;
-  padding: 0 0.62rem;
+  gap: 0.35rem;
+  height: 2rem;
+  min-height: 2rem;
+  padding: 0 0.68rem;
   border-radius: 5px;
   border: 1px solid var(--pg-border-faint);
   background: rgba(0, 0, 0, 0.28);
   color: var(--pg-text-muted);
   font-size: 0.76rem;
+  line-height: 1;
+  text-align: center;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.paragon-toolbar-btn i,
+.paragon-toolbar-btn span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  line-height: 1;
 }
 
 .paragon-toolbar-btn:hover {
@@ -2637,31 +2668,107 @@
   background: rgba(243, 215, 150, 0.16);
 }
 
-/* Grimoire 2-Group Header: Search+Filters left, Defense-style CD card right */
-.paragon-spells-header {
+/* Grimoire Summary Row: Prepared Spells Tray left, Vertical Spell DC Card right (height-aligned) */
+.paragon-spells-summary-row,
+.paragon-combat-saves-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: stretch;
   gap: 0.65rem;
 }
 
-.paragon-dc-card {
-  min-width: 118px;
+.paragon-spells-summary-row.is-dc-only {
+  grid-template-columns: auto;
+  justify-content: end;
+}
+
+.paragon-saves-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.paragon-saves-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.paragon-emblem-card {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-width: 124px;
+  padding: 0.55rem 0.78rem;
+}
+
+.paragon-emblem-card > :not(.paragon-card-watermark) {
+  position: relative;
+  z-index: 1;
+}
+
+.paragon-card-watermark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 96px;
+  height: 96px;
+  transform: translate(-50%, -50%);
+  color: var(--pg-accent);
+  opacity: 0.11;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.paragon-emblem-card .paragon-stat-label {
+  white-space: nowrap;
+}
+
+.paragon-emblem-card .paragon-stat-value {
+  font-size: 1.35rem;
+  line-height: 1.05;
+}
+
+.paragon-emblem-card .paragon-defense-sub {
+  margin-top: 0.12rem;
+  gap: 0.3rem;
+  align-items: center;
+}
+
+.paragon-emblem-card .paragon-defense-sub select,
+.paragon-emblem-card .paragon-defense-sub input {
+  height: 1.45rem;
+  box-sizing: border-box;
 }
 
 .paragon-dc-sync-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.5rem;
-  height: 1.35rem;
+  flex: 0 0 1.45rem;
+  width: 1.45rem;
+  height: 1.45rem;
+  min-width: 1.45rem;
+  min-height: 1.45rem;
+  box-sizing: border-box;
+  margin: 0;
   padding: 0;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid var(--pg-border-faint);
-  border-radius: 3px;
+  border-radius: 4px;
   color: var(--pg-accent);
-  font-size: 0.7rem;
+  font-size: 0.72rem;
+  line-height: 1;
   cursor: pointer;
+}
+
+.paragon-dc-sync-btn i {
+  margin: 0;
+  line-height: 1;
 }
 
 .paragon-dc-sync-btn:hover {
@@ -3296,10 +3403,6 @@
     grid-template-columns: 1fr;
   }
 
-  .paragon-spells-header {
-    grid-template-columns: 1fr;
-  }
-
   .paragon-bio-columns {
     grid-template-columns: 1fr;
   }
@@ -3456,12 +3559,6 @@
   align-items: center;
   gap: 0.45rem;
   margin-left: auto;
-}
-
-.paragon-pill-count {
-  margin-left: 0.25rem;
-  opacity: 0.72;
-  font-size: 0.72rem;
 }
 
 .paragon-end-scene-btn {
@@ -3894,43 +3991,21 @@
   min-width: 0;
 }
 
-.paragon-defense-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 0.78rem;
-}
-
-.paragon-defense-inline strong {
-  font-family: var(--pg-font-display);
-  font-size: 1rem;
-  color: var(--pg-accent);
-  min-width: 1.5rem;
-  text-align: center;
-}
-
-.paragon-defense-inline select,
-.paragon-defense-inline input {
-  height: 1.5rem;
-  font-size: 0.76rem;
-  background: rgba(0, 0, 0, 0.36);
-  border: 1px solid var(--pg-border-faint);
-  border-radius: 4px;
-  color: var(--pg-text-primary);
-  padding: 0 0.3rem;
-}
-
-.paragon-defense-inline input {
-  width: 2.8rem;
-  text-align: center;
-}
-
 /* Summary Sub-Tab Top 2-Column Grid (WotR Screen 2) */
 .paragon-summary-top-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 1rem;
   align-items: start;
+}
+
+.paragon-summary-top-grid > .paragon-panel {
+  border-top: none;
+  padding-top: 0.2rem;
+}
+
+.paragon-skills-section > .paragon-m3-toolbar {
+  margin: 0.2rem 0 0.65rem;
 }
 
 .paragon-traits-box.is-inline {
@@ -3956,9 +4031,16 @@
 @container paragon-workspace (max-width: 680px) {
   .paragon-inv-workspace,
   .paragon-martial-grid,
-  .paragon-summary-top-grid {
+  .paragon-summary-top-grid,
+  .paragon-spells-summary-row,
+  .paragon-combat-saves-row {
     grid-template-columns: minmax(0, 1fr);
     height: auto;
+  }
+
+  .paragon-summary-top-grid > .paragon-panel + .paragon-panel {
+    border-top: 1px solid var(--pg-border-faint);
+    padding-top: 0.75rem;
   }
 }
 
@@ -4169,11 +4251,11 @@
   background: rgba(243, 215, 150, 0.08);
 }
 
-/* Circular WotR Spell Circle Medallions (1..5 + All) */
+/* Spell Circle Filter Buttons (1..5 + All), aligned with standard toolbar buttons */
 .paragon-circle-medallions {
   display: inline-flex;
   align-items: center;
-  gap: 0.32rem;
+  gap: 0.3rem;
   flex-wrap: wrap;
 }
 
@@ -4181,21 +4263,37 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
+  width: 2rem;
+  height: 2rem;
+  min-width: 2rem;
+  min-height: 2rem;
   margin: 0;
   padding: 0;
-  border-radius: 999px;
-  border: 1px solid var(--pg-border);
-  background: rgba(14, 9, 8, 0.72);
-  color: var(--pg-text-prose);
-  font-family: var(--pg-font-display);
-  font-size: 0.78rem;
-  font-weight: 700;
+  border-radius: 5px;
+  border: 1px solid var(--pg-border-faint);
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--pg-text-muted);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  font-variant-numeric: lining-nums tabular-nums;
   line-height: 1;
+  text-align: center;
   cursor: pointer;
-  transition: border-color 140ms ease, background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.paragon-circle-medallion i,
+.paragon-circle-medallion span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  line-height: 1;
+}
+
+.paragon-circle-medallion.is-all i {
+  font-size: 0.76rem;
 }
 
 .paragon-circle-medallion.is-empty {
@@ -4204,28 +4302,36 @@
 
 .paragon-circle-medallion:hover {
   opacity: 1;
-  border-color: var(--pg-accent);
-  color: var(--pg-accent-bright);
+  color: var(--pg-text-primary);
+  border-color: var(--pg-border);
+  background: var(--pg-surface-hover);
 }
 
 .paragon-circle-medallion.is-active {
   opacity: 1;
-  border-color: var(--pg-accent-bright);
-  background: radial-gradient(circle at 50% 35%, rgba(243, 215, 150, 0.28), rgba(92, 31, 27, 0.75));
   color: var(--pg-accent-bright);
-  box-shadow: 0 0 10px rgba(243, 215, 150, 0.32);
+  border-color: var(--pg-accent);
+  background: rgba(243, 215, 150, 0.16);
 }
 
-/* Prepared Spells Quick Tray (WotR Screen 7) */
+/* Prepared Spells Quick Tray (WotR Screen 7 — title stacked above orbs/empty state) */
 .paragon-prepared-tray {
   display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  flex-wrap: wrap;
-  padding: 0.45rem 0.65rem;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.55rem 0.75rem;
   border-radius: 6px;
   background: rgba(14, 9, 8, 0.48);
   border: 1px solid rgba(243, 215, 150, 0.25);
+  min-width: 0;
+}
+
+.paragon-prepared-empty {
+  font-size: 0.78rem;
+  font-style: italic;
+  line-height: 1.25;
 }
 
 .paragon-prepared-tray-label {
