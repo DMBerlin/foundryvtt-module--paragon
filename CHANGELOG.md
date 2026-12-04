@@ -6,6 +6,22 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## Unreleased
 
+### Added
+
+- **Busca ao vivo em Condições (aba Combate):** campo de busca com normalização de acentos e estado vazio acessível (`aria-live="polite"`) acima da grade de condições.
+- **Cartões de Emblema (`Defesa` e `CD Magia`):** cartões verticais com marcas d'água SVG sutis (escudo heráldico para Defesa em Combate; círculo arcano para CD Magia no Grimório), alinhados em altura às suas respectivas seções.
+
+### Changed
+
+- **Aba Resumo:** removidos o atalho redundante de Efeitos e o recuo/linha indevido acima de Proficiências; criada seção dedicada **Perícias** com cabeçalho editorial; ícone de perícia treinada alterado de estrela para check circular (`fa-circle-check`).
+- **Aba Combate:** seção *Qualidades Marciais* substituída por **Resistências** (exibindo apenas Fortitude, Reflexos e Vontade) ao lado do novo cartão de **Defesa**.
+- **Aba Grimório:** cartão de **CD Magia** movido para a mesma linha de **Magias Preparadas** (título sempre acima dos ícones ou do placeholder `Nenhuma preparada`), com botão de sincronizar simétrico (`1.45rem`), botões de círculo padronizados com os filtros da barra e ícone de camadas (`fa-layer-group`) para *Todos*.
+- **Barras de busca e filtros padronizados:** mesma altura, espaçamento e centralização de conteúdo em Grimório, Poderes, Efeitos e Perícias, removendo os contadores redundantes dos filtros de Efeitos.
+
+### Fixed
+
+- Destaque de foco das barras de busca transferido para a moldura externa (`.paragon-search-box:focus-within`) com anel suave em Clay & Ember, evitando colisão visual com o texto digitado.
+
 ## v0.3.0 - 2026-12-03
 
 **Compatibilidade:** Foundry VTT (mínimo 14, verificado 14.370) · Tormenta20 (mínimo 1.6.6, verificado 1.6.7)
