@@ -6,6 +6,11 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## Unreleased
 
+### Added
+
+- **Tooltips fixados arrastáveis e com botão de fechar:** pressionar `T` ou usar o clique do meio em qualquer tooltip de item, poder, magia ou efeito cria um card flutuante independente do Paragon (sem auto-dismiss do Foundry ao arrastar ou mover o mouse), arrastável pelo cabeçalho com *clamp* na viewport, largura estável, empilhamento (`z-index`), botão de fechar (`×`), atalho `Esc` com restauração de foco e fechamento automático junto com a ficha.
+- **Magias Favoritas para conjuradores não preparadores:** classes que não preparam magias ganham botão de estrela (`★`) nos cards de magia (persistido na flag `paragon.favoriteSpells` com gravação serializada por ator), bandeja rápida **Magias Favoritas** ao lado de **CD Magia** e filtro **Favoritas** na barra do Grimório com estados vazios dedicados.
+
 ## v0.4.0 - 2026-12-04
 
 **Compatibilidade:** Foundry VTT (mínimo 14, verificado 14.370) · Tormenta20 (mínimo 1.6.6, verificado 1.6.7)
