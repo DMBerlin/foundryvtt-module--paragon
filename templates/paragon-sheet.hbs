@@ -1081,7 +1081,7 @@
       </div>
 
       {{else if (eq activeSubtab "summary")}}
-        {{!-- Summary Sub-Tab (WotR Screen 2: Traits/Proficiencies + Active Effects + 2-Column Skills & Ofícios) --}}
+        {{!-- Summary Sub-Tab (WotR Screen 2: Traits/Proficiencies + 2-Column Skills & Ofícios) --}}
         <div class="paragon-m3-layout paragon-summary-layout">
           <div class="paragon-summary-top-grid">
             <section class="paragon-panel">
@@ -1182,27 +1182,6 @@
                   </div>
                 </div>
               </div>
-              {{#if combatActiveEffects.length}}
-                <div class="paragon-active-chips paragon-summary-effects">
-                  {{#each combatActiveEffects as |ef|}}
-                    <button
-                      type="button"
-                      class="paragon-active-chip {{#if ef.isCondition}}is-condition{{else}}is-buff{{/if}} {{#if ef.duration.isSustained}}is-sustained{{/if}}"
-                      data-action="focusStageEntry"
-                      data-nav-type="effect"
-                      data-nav-id="{{ef.uuid}}"
-                      data-paragon-tooltip="effect"
-                      data-effect-uuid="{{ef.uuid}}"
-                    >
-                      <img src="{{ef.img}}" alt="" />
-                      <span class="paragon-active-chip-name">{{ef.name}}</span>
-                      {{#if ef.duration.label}}
-                        <span class="paragon-active-chip-dur">{{ef.duration.label}}</span>
-                      {{/if}}
-                    </button>
-                  {{/each}}
-                </div>
-              {{/if}}
             </section>
           </div>
 

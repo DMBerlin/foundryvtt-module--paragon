@@ -4071,12 +4071,6 @@
   border: none;
 }
 
-.paragon-summary-effects {
-  margin-top: 0.55rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--pg-border-faint);
-}
-
 /* Responsive Container Queries for Persistent Shell */
 @container paragon-content (max-width: 1120px) {
   .paragon-shell-grid {
