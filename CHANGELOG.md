@@ -6,6 +6,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## Unreleased
 
+### Fixed
+
+- Removidos os chips residuais de efeitos ativos que apareciam soltos no rodapé do painel de Proficiências na aba Resumo.
+
 ## v0.5.0 - 2026-12-04
 
 **Compatibilidade:** Foundry VTT (mínimo 14, verificado 14.370) · Tormenta20 (mínimo 1.6.6, verificado 1.6.7)
