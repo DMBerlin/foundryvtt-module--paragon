@@ -6,6 +6,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## Unreleased
 
+## v0.6.0 - 2026-12-05
+
+**Compatibilidade:** Foundry VTT (mínimo 14, verificado 14.370) · Tormenta20 (mínimo 1.6.6, verificado 1.6.7)
+
 ### Added
 
 - **Barra unificada de Experiência e Nível (estilo WotR):** seção dedicada logo abaixo do nome do personagem exibindo `Experiência`, `Nível X` e o progresso dentro da faixa do nível atual (com piso e teto fixos por nível, clamp automático ao mínimo em edições, limite visual de `99%` antes de atingir o próximo nível e destaque de *Subir de nível*). Quando a configuração **Avanço por Marcos** (`tormenta20.disableExperience`) está ativa no mundo, a barra permanece preenchida em modo somente leitura com o selo **Marcos**.
