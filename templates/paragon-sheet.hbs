@@ -182,9 +182,68 @@
               placeholder="{{localize 'T20.Name'}}"
               {{disabled (not editable)}}
             />
+
+            <div
+              class="paragon-xp-block {{#if experience.isMilestone}}is-milestone{{/if}} {{#if experience.isReady}}is-ready{{/if}} {{#if experience.isMaxLevel}}is-max{{/if}} {{#if experience.isClassless}}is-classless{{/if}}"
+              data-tooltip="{{experience.tooltip}}"
+            >
+              <div class="paragon-xp-meta">
+                <span class="paragon-xp-label">{{localize "PARAGON.Header.Experience"}}</span>
+                <span class="paragon-level-text paragon-xp-level">{{localize "PARAGON.Header.Level"}} {{level}}</span>
+                <span class="paragon-xp-values">
+                  {{#if experience.isMilestone}}
+                    <span class="paragon-xp-badge is-milestone">
+                      {{#if experience.isMaxLevel}}
+                        {{localize "PARAGON.Header.ExperienceMax"}}
+                      {{else}}
+                        {{localize "PARAGON.Header.ExperienceMilestone"}}
+                      {{/if}}
+                    </span>
+                  {{else}}
+                    {{#if experience.isReady}}
+                      <span class="paragon-xp-badge is-ready">{{localize "PARAGON.Header.ExperienceReady"}}</span>
+                    {{else if experience.isMaxLevel}}
+                      <span class="paragon-xp-badge is-max">{{localize "PARAGON.Header.ExperienceMax"}}</span>
+                    {{/if}}
+                    {{#if (and editable experience.canEditXp)}}
+                      <input
+                        class="paragon-xp-input"
+                        type="number"
+                        name="system.attributes.nivel.xp.value"
+                        value="{{experience.value}}"
+                        min="{{experience.min}}"
+                        step="1"
+                        required
+                        aria-label="{{localize 'PARAGON.Header.Experience'}}"
+                      />
+                    {{else}}
+                      <span class="paragon-xp-readonly">{{experience.valueFormatted}}</span>
+                    {{/if}}
+                    {{#if experience.nextFormatted}}
+                      <span class="paragon-xp-sep">/</span>
+                      <span class="paragon-xp-next">{{experience.nextFormatted}}</span>
+                    {{/if}}
+                  {{/if}}
+                </span>
+              </div>
+              <div
+                class="paragon-bar paragon-xp-bar"
+                {{#if experience.hasProgressBar}}
+                  role="progressbar"
+                  aria-label="{{localize 'PARAGON.Header.ExperienceProgressAria'}}"
+                  aria-valuemin="{{experience.min}}"
+                  aria-valuemax="{{experience.max}}"
+                  aria-valuenow="{{experience.ariaNow}}"
+                  aria-valuetext="{{experience.tooltip}}"
+                {{else}}
+                  aria-hidden="true"
+                {{/if}}
+              >
+                <span class="paragon-bar-fill paragon-xp-fill" style="width: {{experience.pct}}%"></span>
+              </div>
+            </div>
+
             <div class="paragon-hero-sub">
-              <span class="paragon-level-text">{{localize "PARAGON.Header.Level"}} {{level}}</span>
-              <span class="paragon-meta-sep">&middot;</span>
               {{#if race}}
                 <button type="button" class="paragon-link-btn" data-action="openRace">{{race.name}}</button>
               {{else}}

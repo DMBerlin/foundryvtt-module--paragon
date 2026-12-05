@@ -47,6 +47,167 @@ function getT20Setting(key, fallback) {
   }
 }
 
+const T20_XP_FALLBACK_TABLE = Object.freeze([
+  0, 1000, 3000, 6000, 10000, 15000, 21000, 28000, 36000, 45000,
+  55000, 66000, 78000, 91000, 105000, 120000, 136000, 153000, 171000, 190000,
+]);
+
+function formatXpNumber(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return "0";
+  return Math.trunc(num).toLocaleString("pt-BR");
+}
+
+function getExperienceBounds(actor) {
+  const level = Math.max(0, Math.trunc(Number(actor?.system?.attributes?.nivel?.value) || 0));
+  const table =
+    Array.isArray(CONFIG.T20?.xpPorNivel) && CONFIG.T20.xpPorNivel.length > 0
+      ? CONFIG.T20.xpPorNivel
+      : T20_XP_FALLBACK_TABLE;
+  const maxLevel = table.length;
+
+  if (level <= 0) {
+    return { level: 0, maxLevel, min: 0, max: null };
+  }
+  if (level >= maxLevel) {
+    const min = Number(table[maxLevel - 1]) || 0;
+    return { level, maxLevel, min, max: min };
+  }
+
+  const min = Number(table[level - 1]) || 0;
+  const tableNext = Number(table[level]);
+  const max = Number.isFinite(tableNext)
+    ? tableNext
+    : Number(actor?.system?.attributes?.nivel?.xp?.proximo) || 0;
+  return { level, maxLevel, min, max };
+}
+
+function buildExperienceModel(actor) {
+  const xpRaw = actor.system?.attributes?.nivel?.xp;
+  const isMilestone = Boolean(getT20Setting("disableExperience", false)) || !xpRaw;
+  const { level, maxLevel, min, max } = getExperienceBounds(actor);
+  const rawValue = Number(xpRaw?.value);
+  const value = Number.isFinite(rawValue) ? Math.trunc(rawValue) : 0;
+  const valueFormatted = formatXpNumber(value);
+  const minFormatted = formatXpNumber(min);
+
+  if (level <= 0) {
+    return {
+      isMilestone,
+      canEditXp: !isMilestone,
+      hasProgressBar: false,
+      state: "classless",
+      min: 0,
+      max: 0,
+      ariaNow: 0,
+      value,
+      valueFormatted,
+      next: null,
+      nextFormatted: "",
+      pct: 0,
+      isMaxLevel: false,
+      isClassless: true,
+      isReady: false,
+      tooltip: game.i18n.localize("PARAGON.Header.ExperienceNoClassHint"),
+    };
+  }
+
+  if (isMilestone) {
+    const isMaxLevel = level >= maxLevel;
+    return {
+      isMilestone: true,
+      canEditXp: false,
+      hasProgressBar: false,
+      state: isMaxLevel ? "max" : "milestone",
+      min,
+      max: max ?? min,
+      ariaNow: max ?? min,
+      value,
+      valueFormatted,
+      next: null,
+      nextFormatted: "",
+      pct: 100,
+      isMaxLevel,
+      isClassless: false,
+      isReady: false,
+      tooltip: isMaxLevel
+        ? game.i18n.localize("PARAGON.Header.ExperienceMilestoneMaxHint")
+        : game.i18n.format("PARAGON.Header.ExperienceMilestoneHint", { level: level + 1 }),
+    };
+  }
+
+  if (level >= maxLevel) {
+    return {
+      isMilestone: false,
+      canEditXp: true,
+      hasProgressBar: true,
+      state: "max",
+      min,
+      max: min,
+      ariaNow: Math.max(min, value),
+      value,
+      valueFormatted,
+      next: null,
+      nextFormatted: "",
+      pct: 100,
+      isMaxLevel: true,
+      isClassless: false,
+      isReady: false,
+      tooltip: game.i18n.format("PARAGON.Header.ExperienceMaxHint", { xp: valueFormatted }),
+    };
+  }
+
+  const nextThreshold = max ?? 0;
+  const span = nextThreshold - min;
+  const isReady = nextThreshold > 0 && value >= nextThreshold;
+  const pct = isReady
+    ? 100
+    : span > 0
+      ? Math.max(0, Math.min(99, Math.floor(((value - min) * 100) / span)))
+      : 0;
+  const remaining = Math.max(0, nextThreshold - Math.max(min, value));
+  const nextFormatted = formatXpNumber(nextThreshold);
+  const ariaNow = Math.max(min, Math.min(nextThreshold, value));
+
+  const tooltip = isReady
+    ? game.i18n.format("PARAGON.Header.ExperienceReadyHint", {
+        xp: valueFormatted,
+        next: nextFormatted,
+        level: level + 1,
+      })
+    : value < min
+      ? game.i18n.format("PARAGON.Header.ExperienceBelowMinHint", {
+          xp: valueFormatted,
+          min: minFormatted,
+          next: nextFormatted,
+          level,
+        })
+      : game.i18n.format("PARAGON.Header.ExperienceProgressHint", {
+          pct,
+          remaining: formatXpNumber(remaining),
+          level: level + 1,
+        });
+
+  return {
+    isMilestone: false,
+    canEditXp: true,
+    hasProgressBar: true,
+    state: isReady ? "ready" : "progress",
+    min,
+    max: nextThreshold,
+    ariaNow,
+    value,
+    valueFormatted,
+    next: nextThreshold,
+    nextFormatted,
+    pct,
+    isMaxLevel: false,
+    isClassless: false,
+    isReady,
+    tooltip,
+  };
+}
+
 function usesEquipmentSlots() {
   return Boolean(getT20Setting("equipmentSlots", false));
 }
@@ -1185,8 +1346,10 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     if (target.tagName === "PROSE-MIRROR") return;
     if (!this.isEditable) return;
 
+    const isXpField = target.name === "system.attributes.nivel.xp.value";
     if (target.validity?.badInput) {
       target.reportValidity?.();
+      if (isXpField) target.value = String(this.document.system?.attributes?.nivel?.xp?.value ?? 0);
       return;
     }
 
@@ -1195,12 +1358,25 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       value = target.checked;
     } else if (target.type === "number") {
       if (target.value.trim() === "") {
+        if (isXpField) {
+          target.reportValidity?.();
+          target.value = String(this.document.system?.attributes?.nivel?.xp?.value ?? 0);
+          return;
+        }
         value = 0;
       } else {
         value = Number(target.value);
-        if (!Number.isFinite(value)) {
+        if (!Number.isFinite(value) || (isXpField && !Number.isInteger(value))) {
           target.reportValidity?.();
+          if (isXpField) target.value = String(this.document.system?.attributes?.nivel?.xp?.value ?? 0);
           return;
+        }
+        if (isXpField) {
+          const { min } = getExperienceBounds(this.document);
+          if (value < min) {
+            value = min;
+            target.value = String(min);
+          }
         }
       }
     } else {
@@ -1230,6 +1406,33 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       if (this.#pendingFieldSave === runSave) this.#pendingFieldSave = null;
     }
     if (isBioDetailField) this.#replayDeferredRenderIfReady();
+  }
+
+  /** Guard full-form submissions BEFORE Foundry cleans null/decimal XP into 0/rounded integers. */
+  _prepareSubmitData(event, form, formData, updateData) {
+    const xpKey = "system.attributes.nivel.xp.value";
+    const { min } = getExperienceBounds(this.document);
+    const isInt = (v) => typeof v === "number" && Number.isFinite(v) && Number.isInteger(v);
+
+    if (formData?.object && Object.hasOwn(formData.object, xpKey)) {
+      const v = formData.object[xpKey];
+      if (!isInt(v)) delete formData.object[xpKey];
+      else if (v < min) formData.object[xpKey] = min;
+    }
+    if (updateData) {
+      if (Object.hasOwn(updateData, xpKey)) {
+        const v = updateData[xpKey];
+        if (!isInt(v)) delete updateData[xpKey];
+        else if (v < min) updateData[xpKey] = min;
+      }
+      const nestedXp = updateData.system?.attributes?.nivel?.xp;
+      if (nestedXp && Object.hasOwn(nestedXp, "value")) {
+        const v = nestedXp.value;
+        if (!isInt(v)) delete nestedXp.value;
+        else if (v < min) nestedXp.value = min;
+      }
+    }
+    return super._prepareSubmitData(event, form, formData, updateData);
   }
 
   /** Shared T20 1.6.7 import routine for both single-item and folder drops. */
@@ -2044,6 +2247,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       classesSummary,
       isMulticlass,
       level: system.attributes?.nivel?.value ?? 1,
+      experience: buildExperienceModel(actor),
       pv: { ...pv, pct: clampPct(pv.value, pv.max) },
       pm: { ...pm, pct: clampPct(pm.value, pm.max) },
       defesa,

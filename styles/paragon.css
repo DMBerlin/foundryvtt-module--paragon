@@ -21,6 +21,9 @@
   --pg-accent-glow: rgba(246, 204, 118, 0.35);
   --pg-pv-fill: linear-gradient(90deg, #7d2120 0%, #c9473a 100%);
   --pg-pm-fill: linear-gradient(90deg, #21446b 0%, #4b82b8 100%);
+  --pg-xp-fill: linear-gradient(90deg, #6e4a1b 0%, #b88738 58%, #efd085 100%);
+  --pg-xp-ready-fill: linear-gradient(90deg, #a86c1e 0%, #e5b654 55%, #fff0bd 100%);
+  --pg-xp-milestone-fill: linear-gradient(90deg, #7c5625 0%, #c4974d 55%, #ebd08c 100%);
   --pg-danger: #d95d4c;
   --pg-success: #92a67a;
   --pg-font-display: "Cinzel", "Palatino Linotype", "Book Antiqua", Georgia, serif;
@@ -312,6 +315,166 @@
 .paragon-inline-input:focus {
   border-bottom-color: var(--pg-accent);
   box-shadow: none;
+}
+
+/* WotR-style Experience & Level Section (XP progression or Milestone mode) */
+.paragon-xp-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  margin: 0.1rem 0 0.2rem;
+}
+
+.paragon-xp-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.15rem 0.4rem;
+  font-size: 0.74rem;
+  line-height: 1.2;
+}
+
+.paragon-xp-label {
+  color: var(--pg-text-muted);
+  font-family: var(--pg-font-prose);
+  font-style: italic;
+  font-size: 0.74rem;
+  letter-spacing: 0.02em;
+}
+
+.paragon-xp-level {
+  font-family: var(--pg-font-display);
+  font-size: 0.76rem;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.paragon-xp-badge {
+  font-family: var(--pg-font-body);
+  font-size: 0.64rem;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  padding: 0.04rem 0.32rem;
+  border-radius: 2px;
+  border: 1px solid var(--pg-border);
+  white-space: nowrap;
+}
+
+.paragon-xp-badge.is-ready {
+  color: var(--pg-accent-bright);
+  border-color: var(--pg-border-strong);
+  background: rgba(243, 215, 150, 0.14);
+}
+
+.paragon-xp-badge.is-milestone {
+  color: var(--pg-accent);
+  border-color: rgba(243, 215, 150, 0.35);
+  background: rgba(243, 215, 150, 0.08);
+}
+
+.paragon-xp-badge.is-max {
+  color: var(--pg-text-muted);
+  background: rgba(232, 220, 200, 0.06);
+}
+
+.paragon-xp-values {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.18rem;
+  white-space: nowrap;
+  color: var(--pg-text-prose);
+  font-size: 0.74rem;
+}
+
+.paragon-xp-input {
+  width: 4.5rem;
+  padding: 0 0.2rem;
+  text-align: right;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid transparent;
+  border-bottom-color: var(--pg-border-faint);
+  border-radius: 2px;
+  color: var(--pg-text-primary);
+  font-size: 0.74rem;
+  font-weight: 600;
+  height: 1.2rem;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.paragon-xp-input::-webkit-inner-spin-button,
+.paragon-xp-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.paragon-xp-input:hover {
+  border-color: var(--pg-border);
+}
+
+.paragon-xp-input:focus {
+  border-color: var(--pg-accent);
+  background: rgba(0, 0, 0, 0.45);
+  box-shadow: none;
+  outline: none;
+}
+
+.paragon-xp-readonly {
+  color: var(--pg-text-primary);
+  font-weight: 600;
+}
+
+.paragon-xp-sep {
+  color: var(--pg-text-dim);
+}
+
+.paragon-xp-next {
+  color: var(--pg-text-muted);
+}
+
+.paragon-bar.paragon-xp-bar {
+  height: 6px;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.52);
+  border: 1px solid var(--pg-border);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.65);
+}
+
+.paragon-xp-fill {
+  background: var(--pg-xp-fill);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 214, 0.35),
+    1px 0 4px rgba(243, 215, 150, 0.35);
+  transition: width 180ms ease;
+}
+
+.paragon-xp-block.is-milestone .paragon-xp-bar {
+  border-color: rgba(243, 215, 150, 0.38);
+}
+
+.paragon-xp-block.is-milestone .paragon-xp-fill {
+  background: var(--pg-xp-milestone-fill);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.32);
+}
+
+.paragon-xp-block.is-ready .paragon-xp-bar {
+  border-color: var(--pg-border-strong);
+  box-shadow: 0 0 6px var(--pg-accent-glow);
+}
+
+.paragon-xp-block.is-ready .paragon-xp-fill {
+  background: var(--pg-xp-ready-fill);
+}
+
+.paragon-xp-block.is-max .paragon-xp-fill {
+  background: linear-gradient(90deg, #7e6844 0%, #c8b07a 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paragon-xp-fill {
+    transition: none;
+  }
 }
 
 /* Portrait + Vertical Attributes */
