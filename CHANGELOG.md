@@ -9,6 +9,7 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 ### Fixed
 
 - Removidos os chips residuais de efeitos ativos que apareciam soltos no rodapé do painel de Proficiências na aba Resumo.
+- Corrigido o flash de borda claro ao perder o foco (blur) nos campos de busca, causado pela transição padrão de outline-color do Foundry v14.
 
 ## v0.5.0 - 2026-12-04
 
