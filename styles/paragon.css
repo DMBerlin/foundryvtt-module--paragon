@@ -2656,6 +2656,9 @@
   height: 100%;
   background: transparent;
   border: none;
+  outline: none;
+  box-shadow: none;
+  transition: none;
   color: var(--pg-text-primary);
   font-size: 0.84rem;
   padding: 0;
