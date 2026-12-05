@@ -6,6 +6,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## Unreleased
 
+### Added
+
+- **Barra unificada de Experiência e Nível (estilo WotR):** seção dedicada logo abaixo do nome do personagem exibindo `Experiência`, `Nível X` e o progresso dentro da faixa do nível atual (com piso e teto fixos por nível, clamp automático ao mínimo em edições, limite visual de `99%` antes de atingir o próximo nível e destaque de *Subir de nível*). Quando a configuração **Avanço por Marcos** (`tormenta20.disableExperience`) está ativa no mundo, a barra permanece preenchida em modo somente leitura com o selo **Marcos**.
+
 ### Fixed
 
 - Removidos os chips residuais de efeitos ativos que apareciam soltos no rodapé do painel de Proficiências na aba Resumo.
