@@ -6,6 +6,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## Unreleased
 
+## v0.7.0 - 2026-12-10
+
+**Compatibilidade:** Foundry VTT (mínimo 14, verificado 14.370) · Tormenta20 (mínimo 1.6.6, verificado 1.6.7)
+
 ### Changed
 
 - **Efeitos Ativos na Cena (aba Combate):** chips substituídos pelo mesmo estilo de cartão (`.paragon-effect-card`) da aba **Efeitos Ativos**, exibindo ícone, tags de duração/sustentado, origem e modificadores com clique em toda a área do cartão para focar o efeito e proteção contra quebra de textos longos.
