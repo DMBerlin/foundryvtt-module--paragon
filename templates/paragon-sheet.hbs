@@ -918,25 +918,56 @@
                 </div>
               </header>
               {{#if combatActiveEffects.length}}
-                <div class="paragon-active-chips">
+                <ul class="paragon-effects-cards">
                   {{#each combatActiveEffects as |ef|}}
-                    <button
-                      type="button"
-                      class="paragon-active-chip {{#if ef.isCondition}}is-condition{{else}}is-buff{{/if}} {{#if ef.duration.isSustained}}is-sustained{{/if}}"
-                      data-action="focusStageEntry"
-                      data-nav-type="effect"
-                      data-nav-id="{{ef.uuid}}"
-                      data-paragon-tooltip="effect"
+                    <li
+                      class="paragon-effect-card {{#if ef.suppressed}}is-suppressed{{else if ef.disabled}}is-disabled{{else if ef.isCondition}}is-condition{{else if ef.isOnUse}}is-onuse{{else}}is-buff{{/if}} is-interactive"
                       data-effect-uuid="{{ef.uuid}}"
                     >
-                      <img src="{{ef.img}}" alt="" />
-                      <span class="paragon-active-chip-name">{{ef.name}}</span>
-                      {{#if ef.duration.label}}
-                        <span class="paragon-active-chip-dur">{{ef.duration.label}}</span>
-                      {{/if}}
-                    </button>
+                      <button
+                        type="button"
+                        class="paragon-effect-card-main paragon-effect-card-btn"
+                        data-action="focusStageEntry"
+                        data-nav-type="effect"
+                        data-nav-id="{{ef.uuid}}"
+                        data-paragon-tooltip="effect"
+                        data-effect-uuid="{{ef.uuid}}"
+                      >
+                        <img class="paragon-effect-card-icon" src="{{ef.img}}" alt="" />
+                        <div class="paragon-effect-card-body">
+                          <div class="paragon-effect-card-title-row">
+                            <strong class="paragon-effect-card-name">{{ef.name}}</strong>
+                            {{#if ef.isOnUseTemp}}
+                              <span class="paragon-effect-tag is-temp">{{localize "PARAGON.Effects.TagTemp"}}</span>
+                            {{/if}}
+                            {{#if ef.pmCost}}
+                              <span class="paragon-effect-tag is-pm">{{ef.pmCost}}</span>
+                            {{/if}}
+                            {{#if ef.duration.label}}
+                              <span class="paragon-effect-tag {{#if ef.duration.isSustained}}is-sustained{{else}}is-dur{{/if}}">{{ef.duration.label}}</span>
+                            {{/if}}
+                            {{#if ef.suppressed}}
+                              <span class="paragon-effect-tag is-suppressed">{{localize "PARAGON.Effects.Category.suppressed"}}</span>
+                            {{/if}}
+                          </div>
+                          {{#if (or ef.sourceName ef.changesPreview.length ef.extraChangesCount)}}
+                            <div class="paragon-effect-card-meta">
+                              {{#if ef.sourceName}}
+                                <span class="paragon-effect-origin">{{ef.sourceName}}</span>
+                              {{/if}}
+                              {{#each ef.changesPreview as |ch|}}
+                                <span class="paragon-effect-delta">{{ch}}</span>
+                              {{/each}}
+                              {{#if ef.extraChangesCount}}
+                                <span class="paragon-effect-delta is-more">+{{ef.extraChangesCount}}</span>
+                              {{/if}}
+                            </div>
+                          {{/if}}
+                        </div>
+                      </button>
+                    </li>
                   {{/each}}
-                </div>
+                </ul>
               {{else}}
                 <p class="paragon-empty-note">{{localize "PARAGON.Effects.EmptyActive"}}</p>
               {{/if}}

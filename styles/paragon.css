@@ -3692,67 +3692,6 @@
   50% { border-color: rgba(252, 228, 166, 0.92); }
 }
 
-.paragon-active-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-
-.paragon-active-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin: 0;
-  padding: 0.26rem 0.55rem;
-  background: rgba(14, 9, 8, 0.72);
-  border: 1px solid var(--pg-border);
-  color: var(--pg-text-primary);
-  font-size: 0.78rem;
-  line-height: 1.2;
-  cursor: pointer;
-  transition: border-color 140ms ease, background 140ms ease;
-}
-
-.paragon-active-chip.is-condition {
-  border-radius: 4px;
-  border-color: rgba(217, 90, 74, 0.65);
-}
-
-.paragon-active-chip.is-buff {
-  border-radius: 999px;
-  border-color: rgba(138, 198, 255, 0.55);
-}
-
-.paragon-active-chip.is-sustained {
-  border-color: rgba(243, 215, 150, 0.72);
-}
-
-.paragon-active-chip:hover {
-  border-color: var(--pg-accent-bright);
-  background: var(--pg-surface-hover);
-}
-
-.paragon-active-chip img {
-  width: 18px;
-  height: 18px;
-  object-fit: cover;
-  border: none;
-  border-radius: 3px;
-}
-
-.paragon-active-chip.is-buff img {
-  border-radius: 999px;
-}
-
-.paragon-active-chip-dur {
-  padding: 0.05rem 0.35rem;
-  border-radius: 999px;
-  background: rgba(243, 215, 150, 0.14);
-  color: var(--pg-accent);
-  font-size: 0.68rem;
-  font-weight: 600;
-}
-
 .paragon-effects-layout {
   display: flex;
   flex-direction: column;
@@ -3834,12 +3773,46 @@
   background: rgba(28, 18, 15, 0.74);
 }
 
+.paragon-effect-card.is-interactive {
+  padding: 0;
+}
+
 .paragon-effect-card-main {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 0.55rem;
+}
+
+.paragon-effect-card-btn {
+  width: 100%;
+  min-height: 0;
+  height: auto;
+  justify-content: flex-start;
+  margin: 0;
+  padding: 0.45rem 0.6rem;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.paragon-effect-card-btn:hover,
+.paragon-effect-card-btn:focus-visible {
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
+.paragon-effect-card.is-interactive:has(.paragon-effect-card-btn:focus-visible) {
+  outline: 1px solid var(--pg-accent);
+  outline-offset: 1px;
 }
 
 .paragon-effect-card-icon {
@@ -3873,6 +3846,7 @@
 .paragon-effect-card-name {
   font-size: 0.86rem;
   color: var(--pg-text-primary);
+  overflow-wrap: anywhere;
 }
 
 .paragon-effect-tag {
@@ -3916,6 +3890,7 @@
 .paragon-effect-origin {
   color: var(--pg-text-muted);
   font-style: italic;
+  overflow-wrap: anywhere;
 }
 
 .paragon-effect-delta {
