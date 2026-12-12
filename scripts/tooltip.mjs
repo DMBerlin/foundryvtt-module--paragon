@@ -176,13 +176,13 @@ function resolveLegacyLabel(key, maps) {
 
 function getItemUpgrades(item) {
   if (!["arma", "equipamento", "consumivel", "tesouro"].includes(item.type)) {
-    return { chips: [], tier: "plain" };
+    return [];
   }
 
   const t20 = CONFIG.T20 ?? {};
   const upg = item.system?.upgrades;
   const legacyEncantos = item.system?.encantos;
-  if (!upg && !legacyEncantos) return { chips: [], tier: "plain" };
+  if (!upg && !legacyEncantos) return [];
 
   // Build local synchronous lookup maps (never call async fromUuid on hover)
   const configByUuid = new Map();
@@ -302,14 +302,7 @@ function getItemUpgrades(item) {
     }
   }
 
-  const hasCurse = (chipsByCategory.get("curse")?.length ?? 0) > 0;
-  const hasEnchant = (chipsByCategory.get("enchantment")?.length ?? 0) > 0;
-  const hasSuperior = (chipsByCategory.get("material")?.length ?? 0) > 0
-    || (chipsByCategory.get("improvement")?.length ?? 0) > 0
-    || (chipsByCategory.get("innovation")?.length ?? 0) > 0;
-
-  const tier = hasCurse ? "cursed" : hasEnchant ? "magic" : hasSuperior ? "superior" : "plain";
-  return { chips: ordered, tier };
+  return ordered;
 }
 
 function buildUpgradesHTML(chips) {
@@ -342,9 +335,8 @@ export async function buildItemTooltipHTML(
   const subtitle = getItemSubtitle(item);
   const metrics = getItemMetrics(item, { stackSpaces, weaponStats });
   const propTags = getWeaponPropertyTags(item);
-  const { chips: upgradeChips, tier: upgradeTier } = getItemUpgrades(item);
+  const upgradeChips = getItemUpgrades(item);
   const upgradesHtml = buildUpgradesHTML(upgradeChips);
-  const tierClass = upgradeTier !== "plain" ? ` is-tier-${upgradeTier}` : "";
 
   const rawDescription = item.system?.description?.value || "";
   let enrichedDescription = "";
@@ -389,7 +381,7 @@ export async function buildItemTooltipHTML(
   const pinHint = game.i18n.localize("PARAGON.Tooltip.PinHint");
 
   return `
-    <div class="pg-tt-card${tierClass}" data-paragon-sheet="${esc(sheetId)}">
+    <div class="pg-tt-card" data-paragon-sheet="${esc(sheetId)}">
       <header class="pg-tt-head">
         <img class="pg-tt-icon" src="${esc(item.img || "icons/svg/item-bag.svg")}" alt="" />
         <div class="pg-tt-titles">
