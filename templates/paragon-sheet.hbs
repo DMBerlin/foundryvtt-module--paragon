@@ -418,11 +418,23 @@
               <span>{{localize "PARAGON.HeroSummary.DefenseAndSaves"}}</span>
             </h3>
             <div class="paragon-def-saves-grid">
-              <div class="paragon-def-tile">
-                <i class="fa-solid fa-shield-halved"></i>
+              <button
+                type="button"
+                class="paragon-def-tile is-inspectable is-state-{{defenseSummary.state}}"
+                data-paragon-tooltip="stat"
+                data-stat-key="defense"
+                data-stat-origin="summary"
+                aria-label="{{defenseSummary.ariaLabel}}"
+              >
+                <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
                 <small>{{localize "PARAGON.Header.Defense"}}</small>
-                <strong>{{defesa.value}}</strong>
-              </div>
+                <strong>
+                  {{defenseSummary.total}}
+                  {{#unless (eq defenseSummary.state "neutral")}}
+                    <span class="paragon-stat-pip is-{{defenseSummary.state}}" aria-hidden="true"></span>
+                  {{/unless}}
+                </strong>
+              </button>
               {{#each saveSkills as |sk|}}
                 <button type="button" class="paragon-def-tile is-rollable" data-action="rollSkill" data-skill="{{sk.key}}">
                   <i class="fa-solid fa-dice-d20"></i>
@@ -431,11 +443,23 @@
                 </button>
               {{/each}}
               {{#if spellDC}}
-                <div class="paragon-def-tile">
-                  <i class="fa-solid fa-sparkles"></i>
+                <button
+                  type="button"
+                  class="paragon-def-tile is-inspectable is-state-{{spellDCSummary.state}}"
+                  data-paragon-tooltip="stat"
+                  data-stat-key="spellDC"
+                  data-stat-origin="summary"
+                  aria-label="{{spellDCSummary.ariaLabel}}"
+                >
+                  <i class="fa-solid fa-sparkles" aria-hidden="true"></i>
                   <small>{{localize "PARAGON.Header.SpellDC"}}</small>
-                  <strong>{{spellDC}}</strong>
-                </div>
+                  <strong>
+                    {{spellDCSummary.total}}
+                    {{#unless (eq spellDCSummary.state "neutral")}}
+                      <span class="paragon-stat-pip is-{{spellDCSummary.state}}" aria-hidden="true"></span>
+                    {{/unless}}
+                  </strong>
+                </button>
               {{/if}}
             </div>
             <div class="paragon-hero-speed">
@@ -802,15 +826,36 @@
                   <line x1="60" y1="20" x2="60" y2="100" stroke="currentColor" stroke-width="1" />
                   <line x1="28" y1="54" x2="92" y2="54" stroke="currentColor" stroke-width="1" />
                 </svg>
-                <span class="paragon-stat-label">{{localize "PARAGON.Header.Defense"}}</span>
-                <strong class="paragon-stat-value">{{defesa.value}}</strong>
+                <button
+                  type="button"
+                  class="paragon-stat-trigger is-state-{{defenseSummary.state}}"
+                  data-paragon-tooltip="stat"
+                  data-stat-key="defense"
+                  data-stat-origin="combat"
+                  aria-label="{{defenseSummary.ariaLabel}}"
+                >
+                  <span class="paragon-stat-label">{{localize "PARAGON.Header.Defense"}}</span>
+                  <strong class="paragon-stat-value">
+                    {{defenseSummary.total}}
+                    {{#unless (eq defenseSummary.state "neutral")}}
+                      <span class="paragon-stat-pip is-{{defenseSummary.state}}" aria-hidden="true"></span>
+                    {{/unless}}
+                  </strong>
+                </button>
                 <div class="paragon-defense-sub">
                   <select name="system.attributes.defesa.atributo" title="{{localize 'PARAGON.Header.Defense'}}" {{disabled (not editable)}}>
                     {{#each defenseAbilityOptions as |opt|}}
-                      <option value="{{opt.value}}" {{#if (eq opt.value ../defesa.atributo)}}selected{{/if}}>{{opt.label}}</option>
+                      <option value="{{opt.value}}" {{#if (eq opt.value ../defenseSummary.atributoSource)}}selected{{/if}}>{{opt.label}}</option>
                     {{/each}}
                   </select>
-                  <input type="number" name="system.attributes.defesa.outros" value="{{defesa.outros}}" title="{{localize 'PARAGON.Header.Other'}}" {{disabled (not editable)}} />
+                  <input
+                    type="number"
+                    name="system.attributes.defesa.outros"
+                    class="{{#if defenseSummary.outrosHasEffectDelta}}is-ae-modified{{/if}}"
+                    value="{{defenseSummary.outrosSource}}"
+                    title="{{defenseSummary.outrosTitle}}"
+                    {{disabled (not editable)}}
+                  />
                 </div>
               </div>
             </div>
@@ -1633,8 +1678,22 @@
                 <polygon points="60,12 72,48 108,60 72,72 60,108 48,72 12,60 48,48" stroke="currentColor" stroke-width="1.2" fill="none" />
                 <rect x="34" y="34" width="52" height="52" transform="rotate(45 60 60)" stroke="currentColor" stroke-width="1" fill="none" />
               </svg>
-              <span class="paragon-stat-label">{{localize "PARAGON.Header.SpellDC"}}</span>
-              <strong class="paragon-stat-value">{{totalSpellDC}}</strong>
+              <button
+                type="button"
+                class="paragon-stat-trigger is-state-{{spellDCSummary.state}}"
+                data-paragon-tooltip="stat"
+                data-stat-key="spellDC"
+                data-stat-origin="spells"
+                aria-label="{{spellDCSummary.ariaLabel}}"
+              >
+                <span class="paragon-stat-label">{{localize "PARAGON.Header.SpellDC"}}</span>
+                <strong class="paragon-stat-value">
+                  {{spellDCSummary.total}}
+                  {{#unless (eq spellDCSummary.state "neutral")}}
+                    <span class="paragon-stat-pip is-{{spellDCSummary.state}}" aria-hidden="true"></span>
+                  {{/unless}}
+                </strong>
+              </button>
               <div class="paragon-defense-sub">
                 <select name="system.attributes.conjuracao" title="{{localize 'PARAGON.Spells.KeyAbility'}}" {{disabled (not editable)}}>
                   {{#each castAbilityOptions as |opt|}}

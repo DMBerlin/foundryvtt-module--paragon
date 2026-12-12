@@ -22,9 +22,10 @@ help: ## Mostra esta ajuda
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | \
 		awk 'BEGIN {FS = ":.*## "}; {printf "  %-15s %s\n", $$1, $$2}'
 
-check: ## Valida module.json, arquivos declarados, chaves i18n, templates e sintaxe JS
+check: ## Valida module.json, arquivos declarados, chaves i18n, templates, sintaxe JS e testes unitários
 	@node tools/check.mjs
 	@for f in scripts/*.mjs scripts/*/*.mjs tools/*.mjs; do [ -f "$$f" ] && node --check "$$f" || exit 1; done
+	@node --test tools/test-*.mjs
 
 test: check ## Alias para check
 

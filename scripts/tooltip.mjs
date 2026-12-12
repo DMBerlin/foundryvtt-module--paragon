@@ -403,3 +403,80 @@ export async function buildItemTooltipHTML(
     </div>
   `;
 }
+
+export function buildStatBreakdownTooltipHTML(breakdown, { sheetId = "", actorUuid = "" } = {}) {
+  if (!breakdown) return "";
+
+  const iconClass = breakdown.key === "spellDC" ? "fa-solid fa-sparkles" : "fa-solid fa-shield-halved";
+  const stateClass = breakdown.state && breakdown.state !== "neutral" ? ` is-${esc(breakdown.state)}` : "";
+  const stateBadge = breakdown.state && breakdown.state !== "neutral"
+    ? `<span class="pg-tt-bd-state${stateClass}">${esc(breakdown.stateLabel)}</span>`
+    : "";
+  const subtitleHtml = breakdown.subtitle
+    ? `<span class="pg-tt-sub">${esc(breakdown.subtitle)}</span>`
+    : "";
+
+  const groupsHtml = (breakdown.groups ?? []).map((group) => {
+    const rowsHtml = (group.entries ?? []).map((entry) => {
+      const valClass = entry.kind !== "additive"
+        ? "is-note"
+        : Number.isFinite(entry.numeric) && entry.numeric > 0
+          ? "is-pos"
+          : Number.isFinite(entry.numeric) && entry.numeric < 0
+            ? "is-neg"
+            : "is-zero";
+      const badges = [];
+      if (entry.isCondition) {
+        badges.push(`<span class="pg-tt-bd-tag is-cond">${esc(game.i18n.localize("PARAGON.Breakdown.TagCondition"))}</span>`);
+      } else if (entry.isTemporary) {
+        badges.push(`<span class="pg-tt-bd-tag is-temp">${esc(game.i18n.localize("PARAGON.Breakdown.TagTemp"))}</span>`);
+      }
+      const detailHtml = entry.detail
+        ? `<small class="pg-tt-bd-detail">${esc(entry.detail)}</small>`
+        : "";
+      return `
+        <li class="pg-tt-bd-row">
+          <div class="pg-tt-bd-label-wrap">
+            <span class="pg-tt-bd-label">${esc(entry.label)}${badges.join("")}</span>
+            ${detailHtml}
+          </div>
+          <strong class="pg-tt-bd-val ${valClass}">${esc(entry.valueText)}</strong>
+        </li>
+      `;
+    }).join("");
+
+    return `
+      <section class="pg-tt-bd-group is-group-${esc(group.id)}">
+        <h4 class="pg-tt-bd-group-title">${esc(group.label)}</h4>
+        <ul class="pg-tt-bd-list">${rowsHtml}</ul>
+      </section>
+    `;
+  }).join("");
+
+  const notesHtml = (breakdown.notes ?? []).length
+    ? `<div class="pg-tt-bd-notes">${breakdown.notes.map((n) => `<p class="pg-tt-bd-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>${esc(n)}</span></p>`).join("")}</div>`
+    : "";
+
+  const pinHint = game.i18n.localize("PARAGON.Breakdown.PinHint");
+
+  return `
+    <div class="pg-tt-card pg-tt-breakdown" data-paragon-sheet="${esc(sheetId)}" data-stat-key="${esc(breakdown.key)}" data-actor-uuid="${esc(actorUuid)}">
+      <header class="pg-tt-head">
+        <span class="pg-tt-bd-icon" aria-hidden="true"><i class="${iconClass}"></i></span>
+        <div class="pg-tt-titles">
+          <div class="pg-tt-name-row">
+            <strong class="pg-tt-name">${esc(breakdown.title)}</strong>
+            ${stateBadge}
+          </div>
+          ${subtitleHtml}
+        </div>
+        <strong class="pg-tt-bd-total${stateClass}">${esc(breakdown.total)}</strong>
+      </header>
+      <div class="pg-tt-bd-body" tabindex="0">
+        ${groupsHtml}
+        ${notesHtml}
+      </div>
+      <footer class="pg-tt-foot">${esc(pinHint)}</footer>
+    </div>
+  `;
+}
