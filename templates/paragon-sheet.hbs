@@ -400,14 +400,11 @@
                   class="paragon-attack-card"
                   data-action="rollItem"
                   data-item-id="{{featuredWeapon.id}}"
+                  data-paragon-tooltip="item"
+                  data-tooltip-action="rollItem"
                   aria-label="{{featuredWeapon.name}}"
                 >
-                  <span
-                    class="paragon-attack-icon"
-                    data-item-id="{{featuredWeapon.id}}"
-                    data-paragon-tooltip="item"
-                    data-tooltip-action="rollItem"
-                  >
+                  <span class="paragon-attack-icon">
                     <img src="{{featuredWeapon.img}}" alt="{{featuredWeapon.name}}" />
                   </span>
                   <span class="paragon-attack-stats">
@@ -760,14 +757,19 @@
                 <ul class="paragon-item-list">
                   {{#each inventoryItems as |item|}}
                     <li class="paragon-item-row draggable {{#if item.equipped}}is-equipped{{/if}}" draggable="true" data-item-id="{{item.id}}">
-                      <button type="button" class="paragon-item-roll" data-action="activateInventoryItem" aria-label="{{item.name}}">
+                      <button
+                        type="button"
+                        class="paragon-item-roll"
+                        data-action="activateInventoryItem"
+                        data-item-id="{{item.id}}"
+                        data-paragon-tooltip="item"
+                        data-tooltip-action="activateInventoryItem"
+                        aria-label="{{item.name}}"
+                      >
                         <img
                           class="paragon-item-icon"
                           src="{{item.img}}"
                           alt="{{item.name}}"
-                          data-item-id="{{item.id}}"
-                          data-paragon-tooltip="item"
-                          data-tooltip-action="activateInventoryItem"
                         />
                         <div class="paragon-item-info">
                           <span class="paragon-item-name">
@@ -990,14 +992,19 @@
                 <ul class="paragon-item-list">
                   {{#each weapons as |weapon|}}
                     <li class="paragon-item-row draggable is-equipped" draggable="true" data-item-id="{{weapon.id}}">
-                      <button type="button" class="paragon-item-roll" data-action="rollItem" aria-label="{{weapon.name}}">
+                      <button
+                        type="button"
+                        class="paragon-item-roll"
+                        data-action="rollItem"
+                        data-item-id="{{weapon.id}}"
+                        data-paragon-tooltip="item"
+                        data-tooltip-action="rollItem"
+                        aria-label="{{weapon.name}}"
+                      >
                         <img
                           class="paragon-item-icon"
                           src="{{weapon.img}}"
                           alt="{{weapon.name}}"
-                          data-item-id="{{weapon.id}}"
-                          data-paragon-tooltip="item"
-                          data-tooltip-action="rollItem"
                         />
                         <div class="paragon-item-info">
                           <span class="paragon-item-name">{{weapon.name}}</span>

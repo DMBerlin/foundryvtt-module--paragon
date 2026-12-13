@@ -1,4 +1,5 @@
 import { MODULE_ID } from "./constants.mjs";
+import { buildItemBreakdownModel, SUPPORTED_BREAKDOWN_ITEM_TYPES } from "./item-breakdown.mjs";
 
 const esc = (str) => foundry.utils.escapeHTML(String(str ?? ""));
 
@@ -128,192 +129,243 @@ function getItemMetrics(item, { stackSpaces, weaponStats }) {
   return metrics;
 }
 
+const WEAPON_PROP_FALLBACKS = {
+  duasmaos: "Duas Mãos",
+  umamao: "Uma Mão",
+  leve: "Leve",
+  dupla: "Dupla",
+};
+
 function getWeaponPropertyTags(item) {
   if (item.type !== "arma") return [];
   const props = item.system?.propriedades ?? {};
   const labels = CONFIG.T20?.weaponProperties ?? {};
   const tags = [];
+  const seen = new Set();
   for (const [key, active] of Object.entries(props)) {
     if (!active) continue;
-    tags.push(localizeConfig(labels, key));
+    let label = labels[key] ? localizeConfig(labels, key) : "";
+    if (!label) {
+      const lower = String(key).toLowerCase();
+      label = WEAPON_PROP_FALLBACKS[lower]
+        ?? String(key)
+          .replace(/([a-z])([A-Z])/g, "$1 $2")
+          .replace(/^./, (c) => c.toUpperCase());
+    }
+    const norm = label
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim();
+    if (!norm || seen.has(norm)) continue;
+    seen.add(norm);
+    tags.push(label);
   }
   return tags;
 }
 
-const UPGRADE_CATEGORY_META = Object.freeze([
-  { key: "curse", icon: "fa-solid fa-skull", prefixKey: "PARAGON.Tooltip.Upgrades.curse" },
-  { key: "material", icon: "fa-solid fa-gem", prefixKey: "PARAGON.Tooltip.Upgrades.material" },
-  { key: "improvement", icon: "fa-solid fa-hammer", prefixKey: null },
-  { key: "enchantment", icon: "fa-solid fa-wand-sparkles", prefixKey: null },
-  { key: "innovation", icon: "fa-solid fa-gear", prefixKey: null },
-]);
-
-function toIterableValues(raw) {
-  if (!raw) return [];
-  if (raw instanceof Set) return [...raw];
-  if (Array.isArray(raw)) return raw;
-  if (typeof raw === "string") return raw.trim() ? [raw.trim()] : [];
-  return [];
+function buildItemFactsHTML(facts) {
+  const parts = [];
+  if (facts.qty > 0) {
+    parts.push(`<span><small>${esc(game.i18n.localize("PARAGON.ItemBreakdown.FactsQty"))}</small> <strong>${esc(facts.qty)}</strong></span>`);
+  }
+  const spacesLabel = facts.qty > 1 && facts.unitSpaces > 0 && facts.stackSpaces !== facts.unitSpaces
+    ? `${facts.stackSpaces} (${facts.unitSpaces}/${esc(game.i18n.localize("PARAGON.ItemBreakdown.FactsUnitPrice"))})`
+    : String(facts.stackSpaces);
+  parts.push(`<span><small>${esc(game.i18n.localize("PARAGON.ItemBreakdown.FactsSpaces"))}</small> <strong>${esc(spacesLabel)}</strong></span>`);
+  if (facts.unitPrice > 0) {
+    parts.push(`<span><small>${esc(game.i18n.localize("PARAGON.Tooltip.Price"))}</small> <strong>T$ ${esc(facts.unitPrice)}</strong> <small>${esc(game.i18n.localize("PARAGON.ItemBreakdown.FactsUnitPrice"))}</small></span>`);
+  }
+  return `<div class="pg-tt-facts">${parts.join('<span class="pg-tt-facts-sep" aria-hidden="true">·</span>')}</div>`;
 }
 
-function normalizeUpgradeLabel(label) {
-  return String(label ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim()
-    .toLowerCase();
-}
+function buildBreakdownRowHTML(row, { isPinned }) {
+  const diagBadges = (row.diagnostics ?? [])
+    .map((d) => `<span class="pg-tt-eff-pill is-warn">${esc(d.label)}</span>`)
+    .join("");
 
-function resolveLegacyLabel(key, maps) {
-  if (!key || typeof key !== "string") return "";
-  for (const map of maps) {
-    if (!map || !Object.hasOwn(map, key)) continue;
-    const entry = map[key];
-    if (typeof entry === "string") return game.i18n.localize(entry);
-    if (entry?.label) return game.i18n.localize(entry.label);
-    if (entry?.name) return game.i18n.localize(entry.name);
-  }
-  return "";
-}
-
-function getItemUpgrades(item) {
-  if (!["arma", "equipamento", "consumivel", "tesouro"].includes(item.type)) {
-    return [];
+  let statePills = "";
+  if (row.actorState === "onuse" && row.onUseMeta) {
+    const m = row.onUseMeta;
+    const selClass = m.selectionMode === "optional" ? "is-muted" : "is-onuse";
+    statePills += `<span class="pg-tt-eff-pill ${selClass}">${esc(m.selectionLabel)}</span>`;
+    if (m.costLabel) {
+      statePills += `<span class="pg-tt-eff-pill is-cost">${esc(m.costLabel)}</span>`;
+    }
+  } else if (row.actorStateLabel) {
+    const cls = row.actorState === "active"
+      ? "is-active"
+      : (row.actorState === "suppressed" || row.actorState === "unowned_suppressed")
+        ? "is-suppressed"
+        : "is-muted";
+    statePills += `<span class="pg-tt-eff-pill ${cls}">${esc(row.actorStateLabel)}</span>`;
   }
 
-  const t20 = CONFIG.T20 ?? {};
-  const upg = item.system?.upgrades;
-  const legacyEncantos = item.system?.encantos;
-  if (!upg && !legacyEncantos) return [];
-
-  // Build local synchronous lookup maps (never call async fromUuid on hover)
-  const configByUuid = new Map();
-  for (const ef of Array.isArray(CONFIG.upgradeEffects) ? CONFIG.upgradeEffects : []) {
-    if (ef?.uuid && ef?.name) configByUuid.set(ef.uuid, ef);
-  }
-
-  const itemEffectBySource = new Map();
-  for (const ef of item.effects ?? []) {
-    const isUpgradeEffect = ef.type === "upgrade" || Boolean(ef.system?.upgrade?.type);
-    const src = ef._stats?.compendiumSource;
-    if (isUpgradeEffect && src && ef.name) {
-      itemEffectBySource.set(src, ef);
-    }
-  }
-
-  const seenByCategory = new Map();
-  const chipsByCategory = new Map(UPGRADE_CATEGORY_META.map((m) => [m.key, []]));
-
-  const addChip = (category, rawLabel) => {
-    const label = String(rawLabel ?? "").trim();
-    if (!label) return;
-    if (!seenByCategory.has(category)) seenByCategory.set(category, new Set());
-    const norm = normalizeUpgradeLabel(label);
-    if (!norm || seenByCategory.get(category).has(norm)) return;
-    seenByCategory.get(category).add(norm);
-    chipsByCategory.get(category)?.push({ category, label });
-  };
-
-  const enchantMaps = item.type === "arma" || (item.type === "consumivel" && item.system?.tipo === "ammo")
-    ? [t20.weaponEnchantments, t20.armorEnchantments, t20.shieldEnchantments]
-    : item.system?.tipo === "escudo"
-      ? [t20.shieldEnchantments, t20.armorEnchantments, t20.weaponEnchantments]
-      : [t20.armorEnchantments, t20.shieldEnchantments, t20.weaponEnchantments];
-
-  // 1. Modern T20 1.6.7 upgrades: sets of UUIDs in system.upgrades.{material, improvement, enchantment, innovation, curse}
-  if (upg) {
-    for (const { key: cat } of UPGRADE_CATEGORY_META) {
-      for (const id of toIterableValues(upg[cat])) {
-        if (typeof id !== "string" || !id.trim()) continue;
-        const fromCfg = configByUuid.get(id);
-        const fromItem = itemEffectBySource.get(id);
-        if (fromCfg?.name) {
-          addChip(cat, game.i18n.localize(fromCfg.name));
-        } else if (fromItem?.name) {
-          addChip(cat, fromItem.name);
-        } else if (!id.includes(".")) {
-          // Non-UUID string fallback (e.g. direct legacy key stored in a modern field)
-          const fallback = resolveLegacyLabel(id, [
-            t20.specialMaterials,
-            t20.weaponUpgrades,
-            t20.armorUpgrades,
-            t20.shieldUpgrades,
-            t20.esotericUpgrades,
-            t20.toolUpgrades,
-            ...enchantMaps,
-          ]);
-          if (fallback) addChip(cat, fallback);
-        }
-      }
-    }
-
-    // 2. Legacy T20 fields: materialEspecial / materialEspecial1, melhoria1..4, encanto1..3
-    for (const matKey of [upg.materialEspecial, upg.materialEspecial1]) {
-      if (typeof matKey === "string" && matKey.trim()) {
-        const label = resolveLegacyLabel(matKey.trim(), [t20.specialMaterials]);
-        if (label) addChip("material", label);
-      }
-    }
-
-    const upgradeMaps = item.type === "arma" || (item.type === "consumivel" && item.system?.tipo === "ammo")
-      ? [t20.weaponUpgrades, t20.armorUpgrades, t20.shieldUpgrades, t20.esotericUpgrades, t20.toolUpgrades]
-      : item.system?.tipo === "escudo"
-        ? [t20.shieldUpgrades, t20.armorUpgrades, t20.weaponUpgrades, t20.esotericUpgrades, t20.toolUpgrades]
-        : item.system?.tipo === "esoterico"
-          ? [t20.esotericUpgrades, t20.toolUpgrades, t20.weaponUpgrades, t20.armorUpgrades, t20.shieldUpgrades]
-          : ["traje", "ferramenta"].includes(item.system?.tipo)
-            ? [t20.toolUpgrades, t20.esotericUpgrades, t20.armorUpgrades, t20.weaponUpgrades, t20.shieldUpgrades]
-            : [t20.armorUpgrades, t20.shieldUpgrades, t20.weaponUpgrades, t20.esotericUpgrades, t20.toolUpgrades];
-
-    for (const slotKey of ["melhoria1", "melhoria2", "melhoria3", "melhoria4"]) {
-      const val = upg[slotKey];
-      if (typeof val === "string" && val.trim()) {
-        const label = resolveLegacyLabel(val.trim(), upgradeMaps);
-        if (label) addChip("improvement", label);
-      }
-    }
-
-    for (const slotKey of ["encanto1", "encanto2", "encanto3"]) {
-      const val = upg[slotKey];
-      if (typeof val === "string" && val.trim()) {
-        const label = resolveLegacyLabel(val.trim(), enchantMaps);
-        if (label) addChip("enchantment", label);
-      }
-    }
-  }
-
-  // 3. Legacy boolean enchantment flags (system.encantos)
-  if (legacyEncantos && typeof legacyEncantos === "object") {
-    for (const [k, active] of Object.entries(legacyEncantos)) {
-      if (!active) continue;
-      const label = resolveLegacyLabel(k, enchantMaps);
-      if (label) addChip("enchantment", label);
-    }
-  }
-
-  // Flatten in deterministic category order
-  const ordered = [];
-  for (const meta of UPGRADE_CATEGORY_META) {
-    const prefix = meta.prefixKey ? `${game.i18n.localize(meta.prefixKey)} · ` : "";
-    for (const entry of chipsByCategory.get(meta.key) ?? []) {
-      ordered.push({
-        category: meta.key,
-        icon: meta.icon,
-        text: `${prefix}${entry.label}`,
-      });
-    }
-  }
-
-  return ordered;
-}
-
-function buildUpgradesHTML(chips) {
-  if (!chips.length) return "";
-  const chipItems = chips.map(
-    (chip) =>
-      `<span class="pg-tt-upgrade is-${esc(chip.category)}"><i class="${esc(chip.icon)}" aria-hidden="true"></i><span>${esc(chip.text)}</span></span>`,
+  // Show use-card chip only when it adds distinct information (conditional card, or non-active-passive effect)
+  const showCardChip = Boolean(row.useCardLabel) && (
+    row.useCardState === "conditional"
+    || row.actorState !== "active"
   );
-  return `<div class="pg-tt-upgrades">${chipItems.join("")}</div>`;
+  if (showCardChip) {
+    statePills += `<span class="pg-tt-eff-pill is-card">${esc(row.useCardLabel)}</span>`;
+  }
+
+  let detailHtml = "";
+  if (!isPinned) {
+    const summaryBits = [];
+    if (row.hoverChangeSummary) summaryBits.push(row.hoverChangeSummary);
+    else if (row.emptyNote) summaryBits.push(row.emptyNote);
+    if (row.onUseMeta?.targetSummary) summaryBits.push(row.onUseMeta.targetSummary);
+    if (summaryBits.length) {
+      detailHtml = `<div class="pg-tt-eff-summary">${esc(summaryBits.join(" · "))}</div>`;
+    }
+  } else {
+    const lines = [];
+    if (row.onUseMeta?.targetSummary) {
+      lines.push(`<div class="pg-tt-eff-scope">${esc(row.onUseMeta.targetSummary)}</div>`);
+    }
+    for (const ch of row.changes ?? []) {
+      const polCls = ch.polarity === "better" ? "is-better" : (ch.polarity === "worse" ? "is-worse" : "");
+      const noteTxt = ch.notes?.length ? `<span class="pg-tt-eff-note">· ${esc(ch.notes.join("; "))}</span>` : "";
+      lines.push(
+        `<div class="pg-tt-eff-change ${polCls}"><span>${esc(ch.label)}</span><strong>${esc(ch.valueText)}</strong>${noteTxt}</div>`,
+      );
+    }
+    if (row.statuses?.length) {
+      lines.push(`<div class="pg-tt-eff-note">${esc(row.statuses.join(", "))}</div>`);
+    }
+    if (row.emptyNote) {
+      lines.push(`<div class="pg-tt-eff-note">${esc(row.emptyNote)}</div>`);
+    }
+    for (const n of row.onUseMeta?.notes ?? []) {
+      lines.push(`<div class="pg-tt-eff-note">${esc(n)}</div>`);
+    }
+    if (lines.length) {
+      detailHtml = `<div class="pg-tt-eff-details">${lines.join("")}</div>`;
+    }
+  }
+
+  const catCls = `is-${esc(row.category || "custom")}`;
+  return `
+    <div class="pg-tt-eff-row ${catCls}${row.diagnostics?.length ? " has-diag" : ""}">
+      <div class="pg-tt-eff-head">
+        <span class="pg-tt-eff-title"><i class="${esc(row.icon)}" aria-hidden="true"></i><strong>${esc(row.displayTitle)}</strong></span>
+        <span class="pg-tt-eff-pills">${diagBadges}${statePills}</span>
+      </div>
+      ${detailHtml}
+    </div>
+  `;
+}
+
+function buildBreakdownCardHTML({
+  item,
+  model,
+  subtitle,
+  equipped,
+  propTags,
+  enrichedDescription,
+  action,
+  sheetId,
+  mode,
+}) {
+  const isPinned = mode === "pinned";
+  const badgeText = model.equipmentMeta?.baseIgnored
+    ? game.i18n.localize("PARAGON.ItemBreakdown.BaseIgnored")
+    : equipped
+      ? game.i18n.localize("PARAGON.Combat.Equipped")
+      : "";
+  const badgeCls = model.equipmentMeta?.baseIgnored ? "pg-tt-badge is-warn" : "pg-tt-badge";
+  const equippedBadge = badgeText ? `<span class="${badgeCls}">${esc(badgeText)}</span>` : "";
+
+  const displayDiags = isPinned ? model.diagnostics : (model.hoverDiagnostics ?? model.diagnostics.slice(0, 2));
+  const diagsHtml = displayDiags.length
+    ? `<div class="pg-tt-item-diags">${displayDiags
+        .map((d) => {
+          const text = d.source ? `${d.source}: ${d.label}` : d.label;
+          return `<div class="pg-tt-item-diag is-${esc(d.severity || "warning")}"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>${esc(text)}</span></div>`;
+        })
+        .join("")}</div>`
+    : "";
+
+  const metricNotes = [];
+  for (const m of model.metrics) {
+    const list = isPinned ? (m.notes ?? []) : (m.notes ?? []).slice(0, 1);
+    for (const n of list) {
+      if (n && !metricNotes.includes(n)) metricNotes.push(n);
+    }
+  }
+  const metricsNotesHtml = metricNotes.length
+    ? `<div class="pg-tt-metrics-notes">${metricNotes.map((n) => `<span class="pg-tt-metric-note">${esc(n)}</span>`).join("")}</div>`
+    : "";
+
+  const metricsHtml = model.metrics.length
+    ? `<div class="pg-tt-metrics-wrap">
+        <div class="pg-tt-metrics">${model.metrics
+          .map((m) => {
+            const polCls = m.polarity === "better" ? " is-better" : (m.polarity === "worse" ? " is-worse" : "");
+            return `<div class="pg-tt-metric${polCls}"><small>${esc(m.label)}</small><strong>${esc(m.value)}</strong></div>`;
+          })
+          .join("")}</div>
+        ${metricsNotesHtml}
+        ${model.metricsSubtitle ? `<div class="pg-tt-metrics-sub">${esc(model.metricsSubtitle)}</div>` : ""}
+      </div>`
+    : "";
+
+  const displayRows = isPinned ? model.rows : model.hoverRows;
+  const rowsHtml = displayRows.length
+    ? `<section class="pg-tt-eff-section">
+        <div class="pg-tt-eff-section-label">${esc(game.i18n.localize("PARAGON.ItemBreakdown.SectionEffects"))}</div>
+        <div class="pg-tt-eff-list">
+          ${displayRows.map((r) => buildBreakdownRowHTML(r, { isPinned })).join("")}
+        </div>
+      </section>`
+    : "";
+  const clippedHint = game.i18n.localize("PARAGON.ItemBreakdown.MoreDetailsClipped");
+  const pinHint = game.i18n.localize("PARAGON.Tooltip.PinHint");
+  const overflowHtml = !isPinned
+    ? (model.hoverOverflowLabel
+      ? `<div class="pg-tt-eff-overflow">${esc(model.hoverOverflowLabel)}</div>`
+      : `<div class="pg-tt-eff-overflow" hidden>${esc(clippedHint)}</div>`)
+    : "";
+
+  const tagsHtml = propTags.length
+    ? `<div class="pg-tt-tags">${propTags.map((t) => `<span class="pg-tt-tag">${esc(t)}</span>`).join("")}</div>`
+    : "";
+
+  const descHtml = enrichedDescription
+    ? `<div class="pg-tt-desc">${enrichedDescription}</div>`
+    : `<div class="pg-tt-desc is-empty">${esc(game.i18n.localize("PARAGON.Tooltip.NoDescription"))}</div>`;
+
+  const factsHtml = buildItemFactsHTML(model.facts);
+  const hintKey = resolveActionHintKey(item, action);
+
+  return `
+    <div class="pg-tt-card pg-tt-item-breakdown${isPinned ? " is-pinned-mode" : ""}" data-paragon-sheet="${esc(sheetId)}" data-item-id="${esc(item.id ?? "")}" data-item-uuid="${esc(item.uuid ?? "")}">
+      <header class="pg-tt-head">
+        <img class="pg-tt-icon" src="${esc(item.img || "icons/svg/item-bag.svg")}" alt="" />
+        <div class="pg-tt-titles">
+          <div class="pg-tt-name-row">
+            <strong class="pg-tt-name">${esc(item.name)}</strong>
+            ${equippedBadge}
+          </div>
+          <span class="pg-tt-sub">${esc(subtitle)}</span>
+        </div>
+      </header>
+      <div class="pg-tt-item-body">
+        ${diagsHtml}
+        ${metricsHtml}
+        ${rowsHtml}
+        ${tagsHtml}
+        <div class="pg-tt-desc-wrap">
+          ${descHtml}
+          <div class="pg-tt-pin-hint">${esc(pinHint)}</div>
+        </div>
+      </div>
+      ${overflowHtml}
+      ${factsHtml}
+      <footer class="pg-tt-foot">${esc(game.i18n.localize(hintKey))}</footer>
+    </div>
+  `;
 }
 
 function resolveActionHintKey(item, action) {
@@ -332,13 +384,10 @@ function resolveActionHintKey(item, action) {
 
 export async function buildItemTooltipHTML(
   item,
-  { equipped = false, stackSpaces = 0, weaponStats = null, action = "", sheetId = "" } = {},
+  { equipped = false, stackSpaces = 0, weaponStats = null, action = "", sheetId = "", mode = "hover", actor = null } = {},
 ) {
   const subtitle = getItemSubtitle(item);
-  const metrics = getItemMetrics(item, { stackSpaces, weaponStats });
   const propTags = getWeaponPropertyTags(item);
-  const upgradeChips = getItemUpgrades(item);
-  const upgradesHtml = buildUpgradesHTML(upgradeChips);
 
   const rawDescription = item.system?.description?.value || "";
   let enrichedDescription = "";
@@ -358,6 +407,43 @@ export async function buildItemTooltipHTML(
     }
   }
 
+  // Supported inventory types use the pure BG3-inspired item breakdown model
+  if (SUPPORTED_BREAKDOWN_ITEM_TYPES.includes(item.type)) {
+    const catalog = globalThis.CONFIG?.upgradeEffects;
+    const pack = globalThis.game?.packs?.get?.("world.item-upgrades");
+    const expected = Number(pack?.index?.size ?? 0);
+    const catalogReady = Array.isArray(catalog) && expected > 0 && catalog.length >= expected;
+    const communityPatches = globalThis.game?.modules?.get?.("t20-community-patches");
+    const penaltyPatchEntry = communityPatches?.active && Array.isArray(communityPatches.api?.status)
+      ? communityPatches.api.status.find((entry) => entry?.id === "armor-penalty-reduction")
+      : null;
+    const penaltyReductionFixed = Boolean(
+      penaltyPatchEntry && (penaltyPatchEntry.state === "applied" || penaltyPatchEntry.state === "forced"),
+    );
+    const model = buildItemBreakdownModel(item, {
+      actor: actor ?? item.parent ?? null,
+      stackSpaces,
+      weaponStats,
+      catalogReady,
+      penaltyReductionFixed,
+    });
+    if (model) {
+      return buildBreakdownCardHTML({
+        item,
+        model,
+        subtitle,
+        equipped,
+        propTags,
+        enrichedDescription,
+        action,
+        sheetId,
+        mode,
+      });
+    }
+  }
+
+  // Legacy path preserved verbatim for `poder`, `magia`, and any other types
+  const metrics = getItemMetrics(item, { stackSpaces, weaponStats });
   const equippedBadge = equipped
     ? `<span class="pg-tt-badge">${esc(game.i18n.localize("PARAGON.Combat.Equipped"))}</span>`
     : "";
@@ -395,7 +481,6 @@ export async function buildItemTooltipHTML(
         </div>
       </header>
       ${metricsHtml}
-      ${upgradesHtml}
       ${tagsHtml}
       <div class="pg-tt-desc-wrap">
         ${descHtml}

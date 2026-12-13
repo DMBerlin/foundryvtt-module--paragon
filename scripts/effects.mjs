@@ -197,7 +197,7 @@ export function isSceneEndActorEffect(ef, actor) {
   return extractExplicitDuration(ef).isSceneEnd;
 }
 
-const ONUSE_KEY_LABELS = Object.freeze({
+export const ONUSE_KEY_LABELS = Object.freeze({
   dano: "Dano",
   ataque: "Ataque",
   criticoM: "Margem Crít.",
@@ -211,6 +211,8 @@ const ONUSE_KEY_LABELS = Object.freeze({
   execucao: "Execução",
   resistencia: "Resistência",
   passos: "Passos de Dano",
+  roll: "Rolagem",
+  ignoraRD: "Ignora RD do alvo",
 });
 
 const MODIFIER_KEY_LABELS = Object.freeze({
@@ -237,29 +239,51 @@ const MODIFIER_KEY_LABELS = Object.freeze({
 const DAMAGE_TAG_FALLBACK = Object.freeze({
   aci: "Ácido",
   cor: "Corte",
+  dano: "Dano",
   ele: "Eletricidade",
   ess: "Essência",
   fog: "Fogo",
   fri: "Frio",
   imp: "Impacto",
   luz: "Luz",
+  magia: "Magia",
   per: "Perfuração",
   psi: "Psíquico",
   tre: "Trevas",
   ven: "Veneno",
 });
 
-function humanizeChangeKey(key) {
+const DEFAULT_HUMANIZE_FALLBACK = Object.freeze({
+  "PARAGON.Header.Defense": "Defesa",
+  "PARAGON.Header.PV": "PV",
+  "PARAGON.Header.PM": "PM",
+  "PARAGON.Tooltip.ArmorPenalty": "Penalidade",
+  "PARAGON.Skills.Trained": "Treinado",
+  "PARAGON.HeroSummary.Attack": "Ataque",
+  "PARAGON.HeroSummary.BaseDamage": "Dano",
+});
+
+function defaultHumanizeLocalize(key) {
+  const fn = globalThis.game?.i18n?.localize;
+  if (typeof fn === "function") return fn.call(globalThis.game.i18n, key);
+  return Object.hasOwn(DEFAULT_HUMANIZE_FALLBACK, key) ? DEFAULT_HUMANIZE_FALLBACK[key] : key;
+}
+
+export function humanizeChangeKey(key, { localize, skillLabels, damageTypeLabels } = {}) {
+  const loc = typeof localize === "function" ? localize : defaultHumanizeLocalize;
   const k = String(key ?? "").trim();
   if (!k) return "";
   if (Object.hasOwn(ONUSE_KEY_LABELS, k)) return ONUSE_KEY_LABELS[k];
   if (Object.hasOwn(MODIFIER_KEY_LABELS, k)) return MODIFIER_KEY_LABELS[k];
 
-  if (k.startsWith("system.attributes.defesa") || k === "defesa") {
-    return game.i18n.localize("PARAGON.Header.Defense");
+  if (k === "system.attributes.defesa.pda" || k === "pda") {
+    return loc("PARAGON.Tooltip.ArmorPenalty");
   }
-  if (k.startsWith("system.attributes.pv")) return game.i18n.localize("PARAGON.Header.PV");
-  if (k.startsWith("system.attributes.pm")) return game.i18n.localize("PARAGON.Header.PM");
+  if (k.startsWith("system.attributes.defesa") || k === "defesa") {
+    return loc("PARAGON.Header.Defense");
+  }
+  if (k.startsWith("system.attributes.pv")) return loc("PARAGON.Header.PV");
+  if (k.startsWith("system.attributes.pm")) return loc("PARAGON.Header.PM");
   if (k.startsWith("system.attributes.cd")) return "CD";
 
   const modAttrMatch = k.match(/^system\.modificadores\.atributos\.([a-z]+)$/);
@@ -289,26 +313,27 @@ function humanizeChangeKey(key) {
   const skillMatch = k.match(/^(?:system\.)?pericias\.([a-z0-9_]+)(?:\.([a-z]+))?/);
   if (skillMatch) {
     const skKey = skillMatch[1];
-    const periciasCfg = CONFIG.T20?.pericias;
-    const cfgLabel = periciasCfg && Object.hasOwn(periciasCfg, skKey) ? periciasCfg[skKey]?.label : null;
-    const skName = typeof cfgLabel === "string" ? game.i18n.localize(cfgLabel) : skKey.toUpperCase();
-    if (skillMatch[2] === "treinado") return `${skName} (${game.i18n.localize("PARAGON.Skills.Trained")})`;
+    const periciasCfg = skillLabels ?? globalThis.CONFIG?.T20?.pericias;
+    const cfgEntry = periciasCfg && Object.hasOwn(periciasCfg, skKey) ? periciasCfg[skKey] : null;
+    const cfgLabel = typeof cfgEntry === "string" ? cfgEntry : cfgEntry?.label ?? null;
+    const skName = typeof cfgLabel === "string" ? loc(cfgLabel) : skKey.toUpperCase();
+    if (skillMatch[2] === "treinado") return `${skName} (${loc("PARAGON.Skills.Trained")})`;
     return skName;
   }
 
   const resMatch = k.match(/^system\.tracos\.resistencias\.([a-z]+)/);
   if (resMatch) {
     const code = resMatch[1];
-    const dmgTypes = CONFIG.T20?.damageTypes;
+    const dmgTypes = damageTypeLabels ?? globalThis.CONFIG?.T20?.damageTypes;
     const dmgCfg = dmgTypes && Object.hasOwn(dmgTypes, code) ? dmgTypes[code] : null;
     const dmgLabel = typeof dmgCfg === "string"
-      ? game.i18n.localize(dmgCfg)
+      ? loc(dmgCfg)
       : (Object.hasOwn(DAMAGE_TAG_FALLBACK, code) ? DAMAGE_TAG_FALLBACK[code] : code);
-    return `RD ${dmgLabel}`;
+    return code === "dano" ? "RD" : `RD ${dmgLabel}`;
   }
 
-  if (k.startsWith("system.modificadores.ataque")) return game.i18n.localize("PARAGON.HeroSummary.Attack");
-  if (k.startsWith("system.modificadores.dano")) return game.i18n.localize("PARAGON.HeroSummary.BaseDamage");
+  if (k.startsWith("system.modificadores.ataque")) return loc("PARAGON.HeroSummary.Attack");
+  if (k.startsWith("system.modificadores.dano")) return loc("PARAGON.HeroSummary.BaseDamage");
 
   const parts = k.split(".");
   return parts.slice(-2).join(".");

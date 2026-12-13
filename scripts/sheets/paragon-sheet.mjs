@@ -30,6 +30,10 @@ import {
   matchesPinKeybinding,
 } from "../tooltip.mjs";
 import {
+  createLiveItemPinController,
+  SUPPORTED_BREAKDOWN_ITEM_TYPES,
+} from "../item-breakdown.mjs";
+import {
   buildAbilityBreakdown,
   buildDefenseBreakdown,
   buildSkillBreakdown,
@@ -738,6 +742,11 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #tooltipToken = 0;
   #tooltipTarget = null;
   #lockedTooltips = new Set();
+  #itemPinController = null;
+  #itemPinElements = new Map();
+  #pendingItemPins = new Set();
+  #nextItemPinId = 0;
+  #closing = false;
   #lockedTooltipCleanups = new WeakMap();
   #pendingStatuses = new Set();
   #editorSaves = new Map();
@@ -1063,7 +1072,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     }
   }
 
-  #enhanceLockedTooltip(lockedEl, { focusClose = false, priorFocus = null, priorFocusSelector = null } = {}) {
+  #enhanceLockedTooltip(lockedEl, { focusClose = false, priorFocus = null, priorFocusSelector = null, onDismiss = null } = {}) {
     if (!lockedEl?.isConnected || lockedEl.dataset.paragonPinned === "1") return;
     lockedEl.dataset.paragonPinned = "1";
     lockedEl.classList.add("is-paragon-pinned");
@@ -1089,6 +1098,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       const hadFocus = lockedEl.contains(document.activeElement);
       stopDrag();
       this.#lockedTooltips.delete(lockedEl);
+      onDismiss?.();
       if (lockedEl.isConnected) lockedEl.remove();
       if (hadFocus) {
         const isVisible = (el) => Boolean(el?.isConnected && el.offsetParent !== null);
@@ -1103,7 +1113,9 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
             : null;
         const fallback = !target && lockedEl.dataset.paragonStatPin
           ? findVisible(`[data-paragon-tooltip='stat'][data-stat-key='${CSS.escape(lockedEl.dataset.paragonStatPin)}']`)
-          : null;
+          : !target && lockedEl.dataset.paragonItemPin
+            ? findVisible(`[data-paragon-tooltip='item'][data-item-id='${CSS.escape(lockedEl.dataset.paragonItemPin)}']`)
+            : null;
         const skillFallback = !target && !fallback && String(lockedEl.dataset.paragonStatPin || "").startsWith("skill:")
           ? (
             findVisible("[data-paragon-search='skills']")
@@ -1240,6 +1252,207 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     return true;
   }
 
+  #getItemPinController() {
+    if (this.#itemPinController) return this.#itemPinController;
+    this.#itemPinController = createLiveItemPinController({
+      resolveDocument: (pin) => {
+        // Never gate on `this.rendered` because Foundry v14 sets it false during ordinary rerenders
+        if (this.#closing || !this.document) return null;
+        if (pin.boundTo === "token" && this.document.token?.uuid !== pin.tokenUuid) return null;
+        const item = this.document.items?.get?.(pin.itemId) ?? null;
+        if (!item) return null;
+        return {
+          actor: this.document,
+          actorUuid: this.document.uuid,
+          item,
+          itemUuid: item.uuid,
+        };
+      },
+      renderPinned: async ({ actor, item }) => buildItemTooltipHTML(item, {
+        equipped: isItemEquipped(item),
+        stackSpaces: computeStackSpaces(item),
+        weaponStats: item.type === "arma" ? extractWeaponStats(item) : null,
+        sheetId: this.id,
+        mode: "pinned",
+        actor,
+      }),
+      onCommit: (pinId, html) => {
+        const pinnedEl = this.#itemPinElements.get(pinId);
+        if (!pinnedEl?.isConnected) return;
+        const rawHtml = String(html ?? "").trim();
+        const safeHtml = typeof foundry?.utils?.cleanHTML === "function"
+          ? foundry.utils.cleanHTML(rawHtml)
+          : rawHtml;
+        const tmp = document.createElement("div");
+        tmp.innerHTML = safeHtml;
+        const nextCard = tmp.querySelector(".pg-tt-card");
+        const curCard = pinnedEl.querySelector(".pg-tt-card");
+        if (!nextCard || !curCard) return;
+
+        const prevBody = curCard.querySelector(".pg-tt-item-body");
+        const prevScrollTop = prevBody?.scrollTop ?? 0;
+        const focusWasInBody = Boolean(prevBody && prevBody.contains(document.activeElement));
+        const prevHead = curCard.querySelector(".pg-tt-head");
+        const closeBtn = prevHead?.querySelector(".pg-tt-close") ?? null;
+
+        const nextTitles = nextCard.querySelector(".pg-tt-titles");
+        const curTitles = prevHead?.querySelector(".pg-tt-titles");
+        if (nextTitles && curTitles) curTitles.replaceWith(nextTitles);
+
+        const nextIcon = nextCard.querySelector(".pg-tt-icon");
+        const curIcon = prevHead?.querySelector(".pg-tt-icon");
+        if (nextIcon && curIcon && curIcon.getAttribute("src") !== nextIcon.getAttribute("src")) {
+          curIcon.setAttribute("src", nextIcon.getAttribute("src") ?? "");
+        }
+
+        // Update scroller children in-place so the focusable container stays mounted and never drops keyboard focus
+        const nextBody = nextCard.querySelector(".pg-tt-item-body");
+        if (nextBody && prevBody) {
+          prevBody.setAttribute("tabindex", "0");
+          prevBody.replaceChildren(...nextBody.childNodes);
+          prevBody.scrollTop = prevScrollTop;
+          if (focusWasInBody && !prevBody.contains(document.activeElement)) {
+            prevBody.focus({ preventScroll: true });
+          }
+        }
+
+        // Remove hover-only overflow hint if present when promoted to pinned mode
+        curCard.querySelector(".pg-tt-eff-overflow")?.remove();
+
+        const nextFacts = nextCard.querySelector(".pg-tt-facts");
+        const curFacts = curCard.querySelector(".pg-tt-facts");
+        if (nextFacts && curFacts) curFacts.replaceWith(nextFacts);
+        else if (nextFacts && !curFacts) curCard.appendChild(nextFacts);
+
+        curCard.classList.add("is-pinned-mode");
+        const titleText = nextCard.querySelector(".pg-tt-name")?.textContent?.trim();
+        if (titleText) pinnedEl.setAttribute("aria-label", titleText);
+        if (closeBtn && prevHead && !prevHead.contains(closeBtn)) {
+          prevHead.appendChild(closeBtn);
+        }
+        this.#clampLockedTooltip(pinnedEl);
+      },
+      onClose: (pinId) => {
+        const pinnedEl = this.#itemPinElements.get(pinId);
+        this.#itemPinElements.delete(pinId);
+        if (!pinnedEl) return;
+        this.#lockedTooltipCleanups.get(pinnedEl)?.();
+        this.#lockedTooltips.delete(pinnedEl);
+        if (pinnedEl.isConnected) pinnedEl.remove();
+      },
+    });
+    return this.#itemPinController;
+  }
+
+  #focusExistingItemPin(itemId, { focusClose = false, priorFocus = null, priorFocusSelector = null } = {}) {
+    if (!itemId) return false;
+    const actorUuid = this.document.uuid;
+    const existingPin = [...this.#lockedTooltips].find(
+      (el) => el.isConnected && el.dataset.paragonItemPin === itemId && el.dataset.actorUuid === actorUuid,
+    );
+    if (!existingPin) return false;
+    const prev = existingPin._paragonReturnFocus ?? {};
+    const safePriorFocus = priorFocus && !existingPin.contains(priorFocus) ? priorFocus : (prev.priorFocus ?? null);
+    const safeSelector = priorFocusSelector || prev.priorFocusSelector || `[data-paragon-tooltip='item'][data-item-id='${CSS.escape(itemId)}']`;
+    existingPin._paragonReturnFocus = { priorFocus: safePriorFocus, priorFocusSelector: safeSelector };
+    this.#cancelItemTooltip();
+    const pinId = existingPin.dataset.paragonItemPinId;
+    if (pinId) this.#itemPinController?.refresh(pinId);
+    existingPin.style.zIndex = String(++nextPinnedTooltipZ);
+    if (focusClose) existingPin.querySelector(".pg-tt-close")?.focus({ preventScroll: true });
+    return true;
+  }
+
+  async #openOrPinItemBreakdown(el, itemId, { focusClose = true } = {}) {
+    if (!itemId || this.#closing) return false;
+    const item = this.document.items?.get?.(itemId) ?? null;
+    if (!item || !SUPPORTED_BREAKDOWN_ITEM_TYPES.includes(item.type)) return false;
+
+    const priorFocus = el instanceof HTMLElement ? el : null;
+    const priorFocusSelector = `[data-paragon-tooltip='item'][data-item-id='${CSS.escape(itemId)}']`;
+    if (this.#focusExistingItemPin(itemId, { focusClose, priorFocus, priorFocusSelector })) return true;
+    if (this.#pendingItemPins.has(itemId)) return true;
+
+    this.#pendingItemPins.add(itemId);
+    try {
+      const rawHtml = await buildItemTooltipHTML(item, {
+        equipped: isItemEquipped(item),
+        stackSpaces: computeStackSpaces(item),
+        weaponStats: item.type === "arma" ? extractWeaponStats(item) : null,
+        sheetId: this.id,
+        mode: "pinned",
+        actor: this.document,
+      });
+      if (this.#closing || !this.document.items?.get?.(itemId)) return false;
+      const shouldFocusClose = focusClose && (!el || document.activeElement === el);
+      if (this.#focusExistingItemPin(itemId, {
+        focusClose: shouldFocusClose,
+        priorFocus: shouldFocusClose ? priorFocus : null,
+        priorFocusSelector,
+      })) return true;
+
+      const safeHtml = typeof foundry?.utils?.cleanHTML === "function"
+        ? foundry.utils.cleanHTML(String(rawHtml ?? "").trim())
+        : String(rawHtml ?? "").trim();
+      const tmp = document.createElement("div");
+      tmp.innerHTML = safeHtml;
+      const cardEl = tmp.querySelector(".pg-tt-card");
+      if (!cardEl) return false;
+
+      const livePinId = `item-pin-${this.id}-${++this.#nextItemPinId}`;
+      const pinnedEl = document.createElement("aside");
+      pinnedEl.className = "paragon-pinned-tooltip paragon-item-tooltip is-paragon-pinned";
+      pinnedEl.setAttribute("role", "dialog");
+      pinnedEl.dataset.paragonItemPin = itemId;
+      pinnedEl.dataset.paragonItemPinId = livePinId;
+      pinnedEl.dataset.actorUuid = this.document.uuid;
+      const titleText = cardEl.querySelector(".pg-tt-name")?.textContent?.trim();
+      if (titleText) pinnedEl.setAttribute("aria-label", titleText);
+
+      const anchorRect = el?.getBoundingClientRect?.() ?? { left: 24, right: 24, top: 24 };
+      const pinWidth = 392;
+      const openLeft = anchorRect.right + pinWidth + 16 > window.innerWidth;
+      const left = openLeft ? Math.max(8, anchorRect.left - pinWidth - 10) : Math.min(window.innerWidth - pinWidth - 8, anchorRect.right + 10);
+      const top = Math.max(8, Math.min(window.innerHeight - 360, anchorRect.top));
+      pinnedEl.style.setProperty("--pg-pinned-width", `${pinWidth}px`);
+      pinnedEl.style.left = `${Math.round(left)}px`;
+      pinnedEl.style.top = `${Math.round(top)}px`;
+      cardEl.querySelector(".pg-tt-item-body")?.setAttribute("tabindex", "0");
+      pinnedEl.appendChild(cardEl);
+      document.body.appendChild(pinnedEl);
+
+      const controller = this.#getItemPinController();
+      const isToken = Boolean(this.document.isToken && this.document.token?.uuid);
+      const baseActorUuid = isToken ? (game.actors?.get?.(this.document.id)?.uuid ?? null) : null;
+      controller.register({
+        pinId: livePinId,
+        boundTo: isToken ? "token" : "actor",
+        tokenUuid: isToken ? this.document.token.uuid : null,
+        actorUuid: this.document.uuid,
+        baseActorUuid,
+        itemId: item.id,
+        itemUuid: item.uuid,
+      });
+      this.#itemPinElements.set(livePinId, pinnedEl);
+
+      this.#cancelItemTooltip();
+      this.#trackLockedTooltip(pinnedEl, {
+        focusClose: shouldFocusClose,
+        priorFocus: shouldFocusClose ? priorFocus : null,
+        priorFocusSelector,
+        onDismiss: () => {
+          this.#itemPinElements.delete(livePinId);
+          controller.dismiss(livePinId, "user_dismissed");
+        },
+      });
+      // Immediately reconcile against current actor/item state in case a mutation occurred during enrichment
+      controller.refresh(livePinId);
+      return true;
+    } finally {
+      this.#pendingItemPins.delete(itemId);
+    }
+  }
+
   #pinActiveTooltip({ focusClose = false } = {}) {
     if (!this.rendered || !this.#tooltipTarget) return false;
     let tipEl = null;
@@ -1257,6 +1470,10 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
     const statKey = cardSource.dataset.statKey || "";
     const actorUuid = cardSource.dataset.actorUuid || "";
+    const itemId = cardSource.dataset.itemId || "";
+    const liveItem = itemId ? this.document.items?.get?.(itemId) ?? null : null;
+    const isLiveBreakdownItem = Boolean(liveItem && SUPPORTED_BREAKDOWN_ITEM_TYPES.includes(liveItem.type));
+
     const priorFocus = statKey && this.#tooltipTarget instanceof HTMLElement
       ? this.#tooltipTarget
       : document.activeElement instanceof HTMLElement
@@ -1265,9 +1482,12 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const statOrigin = this.#tooltipTarget?.dataset?.statOrigin || "";
     const priorFocusSelector = statKey
       ? `[data-paragon-tooltip='stat'][data-stat-key='${CSS.escape(statKey)}']${statOrigin ? `[data-stat-origin='${CSS.escape(statOrigin)}']` : ""}`
-      : null;
+      : isLiveBreakdownItem
+        ? `[data-paragon-tooltip='item'][data-item-id='${CSS.escape(itemId)}']`
+        : null;
 
     if (statKey && this.#focusExistingStatPin(statKey, { focusClose, priorFocus, priorFocusSelector })) return true;
+    if (isLiveBreakdownItem && this.#focusExistingItemPin(itemId, { focusClose, priorFocus, priorFocusSelector })) return true;
 
     const rect = tipEl.getBoundingClientRect();
     const pinnedEl = document.createElement("aside");
@@ -1277,6 +1497,33 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       pinnedEl.dataset.paragonStatPin = statKey;
       pinnedEl.dataset.actorUuid = actorUuid;
     }
+
+    let onDismiss = null;
+    let livePinId = null;
+    if (isLiveBreakdownItem) {
+      livePinId = `item-pin-${this.id}-${++this.#nextItemPinId}`;
+      pinnedEl.dataset.paragonItemPin = itemId;
+      pinnedEl.dataset.paragonItemPinId = livePinId;
+      pinnedEl.dataset.actorUuid = this.document.uuid;
+      const controller = this.#getItemPinController();
+      const isToken = Boolean(this.document.isToken && this.document.token?.uuid);
+      const baseActorUuid = isToken ? (game.actors?.get?.(this.document.id)?.uuid ?? null) : null;
+      controller.register({
+        pinId: livePinId,
+        boundTo: isToken ? "token" : "actor",
+        tokenUuid: isToken ? this.document.token.uuid : null,
+        actorUuid: this.document.uuid,
+        baseActorUuid,
+        itemId: liveItem.id,
+        itemUuid: liveItem.uuid,
+      });
+      this.#itemPinElements.set(livePinId, pinnedEl);
+      onDismiss = () => {
+        this.#itemPinElements.delete(livePinId);
+        controller.dismiss(livePinId, "user_dismissed");
+      };
+    }
+
     const titleText = cardSource.querySelector(".pg-tt-name")?.textContent?.trim();
     if (titleText) pinnedEl.setAttribute("aria-label", titleText);
     pinnedEl.style.setProperty("--pg-pinned-width", `${Math.round(rect.width)}px`);
@@ -1284,11 +1531,16 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     pinnedEl.style.top = `${Math.round(rect.top)}px`;
     const clonedCard = cardSource.cloneNode(true);
     clonedCard.querySelector(".pg-tt-bd-body")?.setAttribute("tabindex", "0");
+    clonedCard.querySelector(".pg-tt-item-body")?.setAttribute("tabindex", "0");
     pinnedEl.appendChild(clonedCard);
     document.body.appendChild(pinnedEl);
 
     this.#cancelItemTooltip();
-    this.#trackLockedTooltip(pinnedEl, { focusClose, priorFocus, priorFocusSelector });
+    this.#trackLockedTooltip(pinnedEl, { focusClose, priorFocus, priorFocusSelector, onDismiss });
+    if (livePinId) {
+      // Immediately render full mode="pinned" HTML (never staying on the 6-row hover slice)
+      this.#itemPinController?.refresh(livePinId);
+    }
     return true;
   }
 
@@ -1605,6 +1857,8 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         weaponStats: item.type === "arma" ? extractWeaponStats(item) : null,
         action: el.dataset.tooltipAction || el.dataset.action || "",
         sheetId: this.id,
+        mode: "hover",
+        actor: this.document,
       });
       if (token !== this.#tooltipToken || !el.isConnected) return;
       game.tooltip.activate(el, {
@@ -1612,11 +1866,16 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         cssClass: "paragon-item-tooltip",
         direction,
       });
-      // Apply overlay fade & pin hint only when description or upgrades strip genuinely overflows (zero layout shift)
+      // Apply overlay fade & pin hint when description, upgrades strip, or bounded item body genuinely overflows
       const tipEl = game.tooltip.tooltip;
+      const bodyEl = tipEl?.querySelector(".pg-tt-item-body");
+      const overflowEl = tipEl?.querySelector(".pg-tt-eff-overflow");
       const descEl = tipEl?.querySelector(".pg-tt-desc");
       const upgradesEl = tipEl?.querySelector(".pg-tt-upgrades");
       const cardEl = tipEl?.querySelector(".pg-tt-card");
+      if (bodyEl && overflowEl && bodyEl.scrollHeight > bodyEl.clientHeight + 2) {
+        overflowEl.hidden = false;
+      }
       if (upgradesEl && upgradesEl.scrollHeight > upgradesEl.clientHeight + 2) {
         upgradesEl.classList.add("is-overflowing");
       }
@@ -1717,8 +1976,13 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       Hooks.off(hookName, hookId);
     }
     this.#hookIds = [];
+    this.#closing = true;
     this.#lastStagePv = null;
     this.#pendingHitFeedback = null;
+    this.#itemPinController?.closeAll("sheet_closed");
+    this.#itemPinController = null;
+    this.#itemPinElements.clear();
+    this.#pendingItemPins.clear();
     for (const lockedEl of this.#lockedTooltips) {
       this.#lockedTooltipCleanups.get(lockedEl)?.();
       if (lockedEl.isConnected) lockedEl.remove();
@@ -3325,12 +3589,14 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
   async _onFirstRender(context, options) {
     await super._onFirstRender(context, options);
+    this.#closing = false;
     this.#lastStagePv = {
       uuid: this.document.uuid,
       total: this.#readCurrentPvTotal(),
     };
 
     const updId = Hooks.on("updateActor", (actor, changes) => {
+      this.#itemPinController?.handleHook("updateActor", actor, changes);
       // Unlinked synthetic token actors inherit base-actor PV updates without firing updateActor for their own UUID
       if (this.document.isToken && !actor.isToken && actor.id === this.document.id) {
         this.#lastStagePv = { uuid: this.document.uuid, total: this.#readCurrentPvTotal() };
@@ -3358,6 +3624,25 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     });
     this.#hookIds.push(["updateActor", updId]);
 
+    const delActorId = Hooks.on("deleteActor", (actor) => {
+      this.#itemPinController?.handleHook("deleteActor", actor);
+    });
+    const updTokenId = Hooks.on("updateToken", (token, changes) => {
+      this.#itemPinController?.handleHook("updateToken", token, changes);
+    });
+    const delTokenId = Hooks.on("deleteToken", (token) => {
+      this.#itemPinController?.handleHook("deleteToken", token);
+    });
+    const canvasTearDownId = Hooks.on("canvasTearDown", () => {
+      this.#itemPinController?.handleHook("canvasTearDown");
+    });
+    this.#hookIds.push(
+      ["deleteActor", delActorId],
+      ["updateToken", updTokenId],
+      ["deleteToken", delTokenId],
+      ["canvasTearDown", canvasTearDownId],
+    );
+
     // Foundry already re-renders the actor sheet for direct actor.effects; only watch item-owned transferred effects
     const isItemEffectOfActor = (ef) => (
       ef?.parent?.documentName === "Item" && ef.parent.parent?.uuid === this.document.uuid
@@ -3367,6 +3652,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     );
     for (const hookName of ["createActiveEffect", "updateActiveEffect", "deleteActiveEffect"]) {
       const id = Hooks.on(hookName, (ef) => {
+        this.#itemPinController?.handleHook(hookName, ef);
         if (isItemEffectOfActor(ef)) this.#scheduleEffectsRefresh();
         if (isAnyEffectOfActor(ef)) this.#refreshLiveStatPins();
       });
@@ -3374,6 +3660,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     }
     for (const hookName of ["createItem", "updateItem", "deleteItem"]) {
       const id = Hooks.on(hookName, (item) => {
+        this.#itemPinController?.handleHook(hookName, item);
         if (item?.parent?.uuid === this.document.uuid) this.#refreshLiveStatPins();
       });
       this.#hookIds.push([hookName, id]);
@@ -3553,11 +3840,31 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
     // Rich CRPG hover tooltip for items & effects (T or middle-click pins as an independent draggable card)
     this.element.querySelectorAll("[data-paragon-tooltip='item'][data-item-id]").forEach((el) => {
+      const itemId = el.dataset.itemId;
       el.addEventListener("pointerenter", (ev) => {
         if (ev.buttons !== 0) return;
-        this.#scheduleItemTooltip(el, el.dataset.itemId);
+        this.#scheduleItemTooltip(el, itemId);
       });
       el.addEventListener("pointerleave", () => this.#cancelItemTooltip());
+      el.addEventListener("focus", () => {
+        if (el.matches(":focus-visible")) this.#scheduleItemTooltip(el, itemId);
+      });
+      el.addEventListener("blur", () => {
+        if (this.#tooltipTarget === el) this.#cancelItemTooltip();
+      });
+      el.addEventListener("keydown", (ev) => {
+        if (isNativeControlActivationEvent(ev)) return;
+        if (!matchesPinKeybinding(ev)) return;
+        const item = this.document.items?.get?.(itemId) ?? null;
+        if (!item) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (SUPPORTED_BREAKDOWN_ITEM_TYPES.includes(item.type)) {
+          this.#openOrPinItemBreakdown(el, itemId, { focusClose: true });
+        } else {
+          this.#pinActiveTooltip({ focusClose: true });
+        }
+      });
       el.addEventListener("mousedown", (ev) => {
         if (ev.button === 1) ev.preventDefault();
       });

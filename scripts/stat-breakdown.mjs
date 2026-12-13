@@ -282,7 +282,7 @@ function checkCachedEligibility(ef, rawChange, phase, replacementData, eligibili
   return allowed;
 }
 
-function collectEffectChanges(ef, rollData = {}, { deferEligibility = false, eligibilityCache = null } = {}) {
+export function collectEffectChanges(ef, rollData = {}, { deferEligibility = false, eligibilityCache = null } = {}) {
   // Foundry v14 canonical source is `system.changes`; fall back to legacy `changes` only when absent.
   // Never deduplicate identical entries within the same list (two +2 changes are both applied by Foundry).
   const rawChanges = Array.isArray(ef?.system?.changes) && ef.system.changes.length > 0
@@ -5383,4 +5383,46 @@ export function buildAbilityBreakdown(actor, attrKey, options = {}) {
 export function buildSkillBreakdown(actor, skillKey, options = {}) {
   if (!skillKey || skillKey === "ofic") return null;
   return resolveStatBreakdown(createSkillDescriptor(skillKey), actor, options);
+}
+
+/**
+ * Certainty-bearing snapshot of the Defense attribute selector and its value at
+ * the pre-`final` phase boundary (when T20 `prepareDefense` runs).
+ * Returns `{ attrKey, attrValue, certain }`.
+ */
+export function getPreFinalDefenseAttrSnapshot(actor, options = {}) {
+  const system = actor?.system ?? {};
+  const defesa = system.attributes?.defesa ?? {};
+  const attrKey = ABILITY_SET.has(defesa.atributo) ? defesa.atributo : "des";
+  const rollData = options.rollData ?? defaultRollData(actor);
+  const sourceSystem = options.sourceSystem ?? actor?._source?.system ?? actor?.system ?? {};
+  const effects = getApplicableEffects(actor, options.effects);
+  const localize = options.localize ?? defaultLocalize;
+
+  for (const ef of effects) {
+    for (const ch of collectEffectChanges(ef, rollData)) {
+      if (ch.key === "system.attributes.defesa.atributo" && ch.phase === "final") {
+        return { attrKey, attrValue: null, certain: false };
+      }
+    }
+  }
+
+  const attrObj = system.atributos?.[attrKey];
+  if (!attrObj || !Number.isFinite(Number(attrObj.value))) {
+    return { attrKey, attrValue: null, certain: false };
+  }
+
+  const plan = prepareAbilitySimulationPlan(actor, effects, rollData, sourceSystem, localize);
+  const full = simulateAllAbilitiesPass(plan, { excludeTemporary: false, numericOnly: true });
+  const sim = full?.[attrKey];
+  if (!sim || sim.preFinalUncertain || !Number.isFinite(sim.preFinalVal)) {
+    return { attrKey, attrValue: null, certain: false };
+  }
+
+  const rawTotal = Number(attrObj.value);
+  if (!sim.uncertain && Math.abs(rawTotal - sim.endVal) >= 1e-6) {
+    return { attrKey, attrValue: null, certain: false };
+  }
+
+  return { attrKey, attrValue: sim.preFinalVal, certain: true };
 }
