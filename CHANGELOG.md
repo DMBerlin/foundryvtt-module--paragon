@@ -9,6 +9,7 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 ### Added
 
 - **Detalhamento visual de Perícias:** recibo interativo no hover (fixável com clique do meio ou `T`, preservando o clique esquerdo para rolagem) sobre os totais de perícias nas abas Perícias, Resumo e Combate, detalhando ½ nível, atributo-chave, treino, tamanho, penalidade de armadura, modificadores globais e efeitos ativos com indicadores de fortalecimento/penalidade.
+- **Detalhamento visual de Itens (estilo BG3):** cartão rico no hover e modo fixável ao vivo (`T` ou clique do meio) para equipamentos, armas, consumíveis e tesouros, destacando valores finais efetivos (com suporte a `_source` e `armor-penalty-reduction` do `t20-community-patches`), lista de aprimoramentos/encantamentos/efeitos ativos e on-use, diagnósticos de configuração e fatos econômicos.
 
 ## v0.8.0 - 2026-12-13
 
