@@ -1,3 +1,5 @@
+import { MODULE_ID } from "./constants.mjs";
+
 const esc = (str) => foundry.utils.escapeHTML(String(str ?? ""));
 
 function localizeConfig(map, key) {
@@ -404,10 +406,21 @@ export async function buildItemTooltipHTML(
   `;
 }
 
+const ABILITY_TOOLTIP_ICONS = Object.freeze({
+  "ability:for": "fa-solid fa-dumbbell",
+  "ability:des": "fa-solid fa-bolt",
+  "ability:con": "fa-solid fa-heart-pulse",
+  "ability:int": "fa-solid fa-book-open",
+  "ability:sab": "fa-solid fa-eye",
+  "ability:car": "fa-solid fa-crown",
+});
+
 export function buildStatBreakdownTooltipHTML(breakdown, { sheetId = "", actorUuid = "" } = {}) {
   if (!breakdown) return "";
 
-  const iconClass = breakdown.key === "spellDC" ? "fa-solid fa-sparkles" : "fa-solid fa-shield-halved";
+  const iconClass = breakdown.key === "spellDC"
+    ? "fa-solid fa-sparkles"
+    : ABILITY_TOOLTIP_ICONS[breakdown.key] ?? "fa-solid fa-shield-halved";
   const stateClass = breakdown.state && breakdown.state !== "neutral" ? ` is-${esc(breakdown.state)}` : "";
   const stateBadge = breakdown.state && breakdown.state !== "neutral"
     ? `<span class="pg-tt-bd-state${stateClass}">${esc(breakdown.stateLabel)}</span>`
@@ -418,11 +431,12 @@ export function buildStatBreakdownTooltipHTML(breakdown, { sheetId = "", actorUu
 
   const groupsHtml = (breakdown.groups ?? []).map((group) => {
     const rowsHtml = (group.entries ?? []).map((entry) => {
+      const toneVal = Number.isFinite(entry.toneDelta) ? entry.toneDelta : entry.numeric;
       const valClass = entry.kind !== "additive"
         ? "is-note"
-        : Number.isFinite(entry.numeric) && entry.numeric > 0
+        : Number.isFinite(toneVal) && toneVal > 0
           ? "is-pos"
-          : Number.isFinite(entry.numeric) && entry.numeric < 0
+          : Number.isFinite(toneVal) && toneVal < 0
             ? "is-neg"
             : "is-zero";
       const badges = [];
@@ -434,8 +448,9 @@ export function buildStatBreakdownTooltipHTML(breakdown, { sheetId = "", actorUu
       const detailHtml = entry.detail
         ? `<small class="pg-tt-bd-detail">${esc(entry.detail)}</small>`
         : "";
+      const rowClass = entry.superseded ? "pg-tt-bd-row is-superseded" : "pg-tt-bd-row";
       return `
-        <li class="pg-tt-bd-row">
+        <li class="${rowClass}">
           <div class="pg-tt-bd-label-wrap">
             <span class="pg-tt-bd-label">${esc(entry.label)}${badges.join("")}</span>
             ${detailHtml}
@@ -457,7 +472,17 @@ export function buildStatBreakdownTooltipHTML(breakdown, { sheetId = "", actorUu
     ? `<div class="pg-tt-bd-notes">${breakdown.notes.map((n) => `<p class="pg-tt-bd-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>${esc(n)}</span></p>`).join("")}</div>`
     : "";
 
-  const pinHint = game.i18n.localize("PARAGON.Breakdown.PinHint");
+  const isRollHint = breakdown.pinHintKey === "PARAGON.Breakdown.PinHintRoll";
+  const pinKey = formatPinKeybindingLabel({
+    bindings: game.keybindings?.get?.(MODULE_ID, "pinTooltip"),
+    excludeNativeActivation: isRollHint,
+  });
+  const pinHint = pinKey
+    ? (typeof game.i18n.format === "function"
+      ? game.i18n.format(isRollHint ? "PARAGON.Breakdown.PinHintRoll" : "PARAGON.Breakdown.PinHint", { key: pinKey })
+      : game.i18n.localize(isRollHint ? "PARAGON.Breakdown.PinHintRoll" : "PARAGON.Breakdown.PinHint").replace("{key}", pinKey))
+    : game.i18n.localize(isRollHint ? "PARAGON.Breakdown.PinHintRollUnbound" : "PARAGON.Breakdown.PinHintUnbound");
+  const totalDisplay = breakdown.totalText ?? String(breakdown.total);
 
   return `
     <div class="pg-tt-card pg-tt-breakdown" data-paragon-sheet="${esc(sheetId)}" data-stat-key="${esc(breakdown.key)}" data-actor-uuid="${esc(actorUuid)}">
@@ -470,7 +495,7 @@ export function buildStatBreakdownTooltipHTML(breakdown, { sheetId = "", actorUu
           </div>
           ${subtitleHtml}
         </div>
-        <strong class="pg-tt-bd-total${stateClass}">${esc(breakdown.total)}</strong>
+        <strong class="pg-tt-bd-total${stateClass}">${esc(totalDisplay)}</strong>
       </header>
       <div class="pg-tt-bd-body" tabindex="0">
         ${groupsHtml}
@@ -480,3 +505,127 @@ export function buildStatBreakdownTooltipHTML(breakdown, { sheetId = "", actorUu
     </div>
   `;
 }
+
+/**
+ * Whether a Foundry keybinding conflicts with native browser button activation (Enter / NumpadEnter / Space
+ * without Control, Meta, or Alt — including Shift+Enter and Shift+Space).
+ *
+ * @param {{key?: string, modifiers?: string[]}|null|undefined} binding
+ * @returns {boolean}
+ */
+export function isNativeControlActivationBinding(binding) {
+  if (!binding?.key) return false;
+  if (binding.key !== "Enter" && binding.key !== "NumpadEnter" && binding.key !== "Space") return false;
+  const mods = Array.isArray(binding.modifiers) ? binding.modifiers : [];
+  return !mods.some((m) => {
+    const up = String(m).toUpperCase();
+    return up === "CONTROL" || up === "CTRL" || up === "META" || up === "ALT";
+  });
+}
+
+/**
+ * Whether a KeyboardEvent is a native browser button/control activation (Enter / NumpadEnter / Space
+ * without Control, Meta, or Alt — including Shift+Enter and Shift+Space).
+ *
+ * @param {KeyboardEvent|null|undefined} ev
+ * @returns {boolean}
+ */
+export function isNativeControlActivationEvent(ev) {
+  if (!ev) return false;
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return false;
+  return ev.key === "Enter" || ev.key === " " || ev.code === "Enter" || ev.code === "NumpadEnter" || ev.code === "Space";
+}
+
+/**
+ * Format the primary configured `pinTooltip` keybinding for user-facing hints and ARIA labels.
+ * Returns `""` when explicitly unbound (`[]`) or when no usable binding remains after filtering.
+ *
+ * @param {object} [opts]
+ * @param {Array<{key?: string, modifiers?: string[]}>|null|undefined} [opts.bindings]
+ * @param {object|null} [opts.KeyboardManager]
+ * @param {boolean} [opts.excludeNativeActivation=false] Skip bindings that trigger native button activation
+ * @returns {string}
+ */
+export function formatPinKeybindingLabel(
+  { bindings, KeyboardManager = globalThis.foundry?.helpers?.interaction?.KeyboardManager, excludeNativeActivation = false } = {},
+) {
+  const active = Array.isArray(bindings) ? bindings : [{ key: "KeyT", modifiers: [] }];
+  const usable = excludeNativeActivation
+    ? active.filter((b) => Boolean(b?.key) && !isNativeControlActivationBinding(b))
+    : active;
+  if (!usable.length || !usable[0]?.key) return "";
+  const primary = usable[0];
+  const keyText = typeof KeyboardManager?.getKeycodeDisplayString === "function"
+    ? KeyboardManager.getKeycodeDisplayString(primary.key)
+    : String(primary.key).replace(/^(?:Key|Digit)/, "");
+  const mods = Array.isArray(primary.modifiers) ? primary.modifiers : [];
+  if (!mods.length) return keyText;
+  const modLabels = mods.map((m) => {
+    const up = String(m).toUpperCase();
+    if (up === "CONTROL" || up === "CTRL") return "Ctrl";
+    if (up === "META") return "Meta";
+    if (up === "SHIFT") return "Shift";
+    if (up === "ALT") return "Alt";
+    return String(m);
+  });
+  return `${modLabels.join("+")}+${keyText}`;
+}
+
+/**
+ * Match a KeyboardEvent against Foundry's configured `pinTooltip` keybinding list,
+ * honoring static `KeyboardManager.getKeyboardEventContext` and Universal Keybindings
+ * (logical-first with physical fallback) while preserving an explicitly empty `[]` list as unbound.
+ *
+ * @param {KeyboardEvent} ev
+ * @param {object} [opts]
+ * @param {Array<{key?: string, modifiers?: string[]}>|null|undefined} [opts.bindings]
+ * @param {object|null} [opts.KeyboardManager]
+ * @returns {boolean}
+ */
+export function matchesPinKeybinding(
+  ev,
+  { bindings, actionId = `${MODULE_ID}.pinTooltip`, KeyboardManager = globalThis.foundry?.helpers?.interaction?.KeyboardManager } = {},
+) {
+  const ctx = typeof KeyboardManager?.getKeyboardEventContext === "function"
+    ? KeyboardManager.getKeyboardEventContext(ev)
+    : null;
+  // In live Foundry v14, delegate to KeyboardManager._getMatchingActions(ctx) when bindings aren't explicitly
+  // overridden so Universal Keybindings logical-first resolution never steals another action's logical shortcut.
+  if (bindings === undefined && ctx && typeof KeyboardManager?._getMatchingActions === "function") {
+    const matched = KeyboardManager._getMatchingActions(ctx);
+    if (Array.isArray(matched)) {
+      return matched.some((a) => a?.action === actionId);
+    }
+  }
+  const active = Array.isArray(bindings) ? bindings : [{ key: "KeyT", modifiers: [] }];
+  if (!active.length) return false;
+  const physicalKey = ctx?.key ?? ev.code;
+  const isCtrl = ctx ? Boolean(ctx.isControl) : Boolean(ev.ctrlKey || ev.metaKey);
+  const isShift = ctx ? Boolean(ctx.isShift) : Boolean(ev.shiftKey);
+  const isAlt = ctx ? Boolean(ctx.isAlt) : Boolean(ev.altKey);
+
+  const matchKey = (targetKey) => active.some((b) => {
+    if (!b?.key || targetKey !== b.key) return false;
+    const mods = new Set(b.modifiers ?? []);
+    const wantsCtrl = mods.has("Control") || mods.has("CONTROL") || mods.has("Meta") || mods.has("META");
+    const wantsShift = mods.has("Shift") || mods.has("SHIFT");
+    const wantsAlt = mods.has("Alt") || mods.has("ALT");
+    // Mirror Foundry KeyboardManager.#testContext: ignore the modifier represented by the primary key itself.
+    const isSelfCtrl = targetKey === "ControlLeft" || targetKey === "ControlRight" || targetKey === "MetaLeft" || targetKey === "MetaRight";
+    const isSelfShift = targetKey === "ShiftLeft" || targetKey === "ShiftRight";
+    const isSelfAlt = targetKey === "AltLeft" || targetKey === "AltRight";
+    return (isSelfCtrl || isCtrl === wantsCtrl)
+      && (isSelfShift || isShift === wantsShift)
+      && (isSelfAlt || isAlt === wantsAlt);
+  });
+
+  if (KeyboardManager?.isUniversalMode) {
+    const lk = ctx?.logicalKey ?? (typeof ev.key === "string" ? ev.key : "");
+    if (lk.length === 1) {
+      if ("0123456789".includes(lk) && matchKey(`Digit${lk}`)) return true;
+      if (/[a-zA-Z]/.test(lk) && matchKey(`Key${lk.toUpperCase()}`)) return true;
+    }
+  }
+  return matchKey(physicalKey);
+}
+

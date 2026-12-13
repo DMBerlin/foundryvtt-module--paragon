@@ -338,17 +338,23 @@
     },
     "Breakdown": {
       "Base": "Base",
+      "Racial": "Racial",
+      "Superseded": "Substituído",
+      "ConsumedByOverride": "Usado na substituição",
+      "IndirectViaAbility": "Indireto ({ability})",
       "HalfLevel": "½ Nível",
       "Ability": "Atributo",
       "Shield": "Escudo",
       "Accessory": "Acessório",
       "ManualOther": "Outros (manual)",
+      "ManualBonus": "Bônus (manual)",
       "EffectFallback": "Efeito ativo",
       "BonusEntry": "Bônus de Defesa",
       "ChangesAbility": "Altera atributo de Defesa",
       "NonDeterministic": "Fórmula variável",
       "HeavyArmorNoAttr": "Armadura pesada (limite 0)",
       "HeavyArmorCapped": "Armadura pesada (máx. {max})",
+      "GroupBase": "Base",
       "GroupPermanent": "Base & Equipamento",
       "GroupEffects": "Efeitos & Condições",
       "GroupUnattributed": "Ajuste do Sistema",
@@ -368,7 +374,12 @@
       "SpellCDDivergentMany": "{count} magias possuem CD própria diferente da referência.",
       "ManualOtherHasEffect": "Valor manual ({source}). Efeitos ativos adicionam {delta} em Outros.",
       "InspectHint": "Ver composição de {stat}",
-      "PinHint": "Clique, clique do meio ou pressione T para fixar (atualiza ao vivo)"
+      "AbilityInspectHint": "clique para rolar · passe o mouse, pressione {key}, clique com o meio ou segure para detalhar {stat}",
+      "AbilityInspectHintUnbound": "clique para rolar · passe o mouse, clique com o meio ou segure para detalhar {stat}",
+      "PinHint": "Clique, clique do meio ou pressione {key} para fixar (atualiza ao vivo)",
+      "PinHintUnbound": "Clique ou clique do meio para fixar (atualiza ao vivo)",
+      "PinHintRoll": "Clique para rolar · Clique do meio, {key} ou segurar para fixar (atualiza ao vivo)",
+      "PinHintRollUnbound": "Clique para rolar · Clique do meio ou segurar para fixar (atualiza ao vivo)"
     }
   }
 }

@@ -289,12 +289,36 @@
                     class="paragon-vability-base"
                     type="number"
                     name="system.atributos.{{atr.key}}.base"
-                    value="{{atr.base}}"
+                    value="{{atr.baseSource}}"
                     title="{{localize 'PARAGON.Combat.Base'}}"
                     {{disabled (not ../editable)}}
                   />
-                  <button type="button" class="paragon-vability-mod" data-action="rollAbility" data-ability="{{atr.key}}">
-                    {{atr.signed}}
+                  <button
+                    type="button"
+                    class="paragon-vability-mod is-state-{{atr.state}}"
+                    data-action="rollAbility"
+                    data-ability="{{atr.key}}"
+                    data-paragon-tooltip="stat"
+                    data-stat-key="ability:{{atr.key}}"
+                    data-stat-origin="summary"
+                    data-stat-click="pass"
+                    aria-label="{{atr.ariaLabel}}"
+                  >
+                    <span class="paragon-vability-val">
+                      {{atr.signed}}
+                      {{#unless (eq atr.state "neutral")}}
+                        <span class="paragon-stat-pip is-{{atr.state}}" aria-hidden="true"></span>
+                      {{/unless}}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    class="paragon-vability-inspect"
+                    data-action="inspectAbility"
+                    data-ability="{{atr.key}}"
+                    aria-label="{{atr.inspectLabel}}"
+                  >
+                    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
                   </button>
                 </div>
               {{/each}}

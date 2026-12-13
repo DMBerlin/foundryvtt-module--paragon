@@ -598,8 +598,9 @@
 }
 
 .paragon-vability-row {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 2.25rem 2.35rem;
+  grid-template-columns: minmax(0, 1fr) 2.25rem 2.85rem;
   align-items: center;
   gap: 0.25rem;
   min-width: 0;
@@ -607,6 +608,38 @@
   background: var(--pg-surface);
   border: 1px solid var(--pg-border-faint);
   border-radius: 4px;
+}
+
+.paragon-vability-inspect {
+  position: absolute;
+  right: 0.2rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  opacity: 0;
+  border: 1px solid var(--pg-accent);
+  border-radius: 4px;
+  background: var(--pg-surface-elevated);
+  color: var(--pg-text-primary);
+  cursor: pointer;
+  z-index: 3;
+}
+
+.paragon-vability-inspect:focus-visible {
+  width: 1.55rem;
+  height: 1.55rem;
+  clip-path: none;
+  opacity: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  outline: 2px solid var(--pg-accent);
+  outline-offset: 1px;
 }
 
 .paragon-vability-label {
@@ -665,7 +698,10 @@
   font-weight: 700;
   font-size: 0.86rem;
   cursor: pointer;
-  padding: 0;
+  padding: 0 0.2rem;
+  -webkit-touch-callout: none;
+  user-select: none;
+  touch-action: manipulation;
 }
 
 .paragon-vability-mod:hover {
@@ -2183,6 +2219,14 @@
   box-shadow: 0 0 8px var(--pg-accent-glow);
 }
 
+.paragon-stat-hover-popover {
+  position: fixed;
+  z-index: 10040;
+  width: var(--pg-pinned-width, 310px);
+  max-width: min(380px, calc(100vw - 16px));
+  pointer-events: auto;
+}
+
 #tooltip.paragon-item-tooltip,
 .paragon-item-tooltip {
   padding: 0;
@@ -3017,18 +3061,29 @@
 }
 
 .paragon-stat-trigger.is-state-buffed .paragon-stat-value,
-.paragon-def-tile.is-state-buffed strong {
+.paragon-def-tile.is-state-buffed strong,
+.paragon-vability-mod.is-state-buffed {
   color: #b7e6b2;
 }
 
 .paragon-stat-trigger.is-state-debuffed .paragon-stat-value,
-.paragon-def-tile.is-state-debuffed strong {
+.paragon-def-tile.is-state-debuffed strong,
+.paragon-vability-mod.is-state-debuffed {
   color: #f09584;
 }
 
 .paragon-stat-trigger.is-state-mixed .paragon-stat-value,
-.paragon-def-tile.is-state-mixed strong {
+.paragon-def-tile.is-state-mixed strong,
+.paragon-vability-mod.is-state-mixed {
   color: #f3d796;
+}
+
+.paragon-vability-val {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.22rem;
+  line-height: 1;
 }
 
 .paragon-stat-pip {
@@ -3064,6 +3119,32 @@
   transform: translateY(-50%) rotate(45deg);
   background: #f3d796;
   border-radius: 1px;
+}
+
+.paragon-vability-mod .paragon-stat-pip {
+  position: static;
+  left: auto;
+  top: auto;
+  transform: none;
+  flex: 0 0 auto;
+}
+
+.paragon-vability-mod .paragon-stat-pip.is-buffed {
+  border-left-width: 3px;
+  border-right-width: 3px;
+  border-bottom-width: 5px;
+}
+
+.paragon-vability-mod .paragon-stat-pip.is-debuffed {
+  border-left-width: 3px;
+  border-right-width: 3px;
+  border-top-width: 5px;
+}
+
+.paragon-vability-mod .paragon-stat-pip.is-mixed {
+  width: 5px;
+  height: 5px;
+  transform: rotate(45deg);
 }
 
 .pg-tt-breakdown .pg-tt-head {
@@ -3169,6 +3250,12 @@
   gap: 0.55rem;
   font-size: 0.76rem;
   line-height: 1.3;
+}
+
+.pg-tt-bd-row.is-superseded .pg-tt-bd-label,
+.pg-tt-bd-row.is-superseded .pg-tt-bd-val {
+  text-decoration: line-through;
+  opacity: 0.58;
 }
 
 .pg-tt-bd-label-wrap {

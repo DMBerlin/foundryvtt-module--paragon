@@ -6,6 +6,14 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## Unreleased
 
+### Added
+
+- **Detalhamento visual de Defesa, CD de Magias e Atributos:** recibo rico no hover (fixável ao vivo com clique do meio ou `T`, ou clique em Defesa/CD) listando base, racial, equipamentos e efeitos ativos nomeados com indicadores visuais de fortalecimento/penalidade, preservando o clique esquerdo nos atributos para rolagem.
+
+### Removed
+
+- **Bordas coloridas por classificação nos tooltips de itens:** removidas as variações de cor por classificação (`is-tier-*`) nos cartões de tooltip de itens.
+
 ## v0.7.0 - 2026-12-10
 
 **Compatibilidade:** Foundry VTT (mínimo 14, verificado 14.370) · Tormenta20 (mínimo 1.6.6, verificado 1.6.7)

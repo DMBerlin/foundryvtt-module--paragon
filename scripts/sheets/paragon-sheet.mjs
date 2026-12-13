@@ -25,8 +25,12 @@ import {
 import {
   buildItemTooltipHTML,
   buildStatBreakdownTooltipHTML,
+  formatPinKeybindingLabel,
+  isNativeControlActivationEvent,
+  matchesPinKeybinding,
 } from "../tooltip.mjs";
 import {
+  buildAbilityBreakdown,
   buildDefenseBreakdown,
   buildSpellDCBreakdown,
   resolveStatBreakdown,
@@ -726,6 +730,10 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   #windowedPosition = null;
   #resizeListener = null;
   #tooltipTimer = null;
+  #tooltipLeaveTimer = null;
+  #tooltipHoverCleanup = null;
+  #hoverStatEl = null;
+  #longPressTimer = null;
   #tooltipToken = 0;
   #tooltipTarget = null;
   #lockedTooltips = new Set();
@@ -792,6 +800,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       pickFullBodyArt: ParagonCharacterSheet.#onPickFullBodyArt,
       resetFullBodyArt: ParagonCharacterSheet.#onResetFullBodyArt,
       rollAbility: ParagonCharacterSheet.#onRollAbility,
+      inspectAbility: ParagonCharacterSheet.#onInspectAbility,
       rollSkill: ParagonCharacterSheet.#onRollSkill,
       rollItem: ParagonCharacterSheet.#onRollItem,
       toggleEquip: ParagonCharacterSheet.#onToggleEquip,
@@ -1000,6 +1009,26 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       clearTimeout(this.#tooltipTimer);
       this.#tooltipTimer = null;
     }
+    if (this.#tooltipLeaveTimer) {
+      clearTimeout(this.#tooltipLeaveTimer);
+      this.#tooltipLeaveTimer = null;
+    }
+    if (this.#tooltipHoverCleanup) {
+      this.#tooltipHoverCleanup();
+      this.#tooltipHoverCleanup = null;
+    }
+    if (this.#hoverStatEl) {
+      const popId = this.#hoverStatEl.id;
+      if (popId && this.#tooltipTarget?.getAttribute("aria-describedby") === popId) {
+        this.#tooltipTarget.removeAttribute("aria-describedby");
+      }
+      this.#hoverStatEl.remove();
+      this.#hoverStatEl = null;
+    }
+    if (this.#longPressTimer) {
+      clearTimeout(this.#longPressTimer);
+      this.#longPressTimer = null;
+    }
     this.#tooltipToken++;
     if (this.#tooltipTarget) {
       if (game.tooltip?.element === this.#tooltipTarget) {
@@ -1202,9 +1231,17 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   }
 
   #pinActiveTooltip({ focusClose = false } = {}) {
-    if (!this.rendered || !this.#tooltipTarget || game.tooltip?.element !== this.#tooltipTarget) return false;
-    const tipEl = game.tooltip?.tooltip;
-    if (!tipEl || !tipEl.classList.contains("paragon-item-tooltip") || !tipEl.classList.contains("active")) return false;
+    if (!this.rendered || !this.#tooltipTarget) return false;
+    let tipEl = null;
+    if (this.#hoverStatEl?.isConnected) {
+      tipEl = this.#hoverStatEl;
+    } else if (game.tooltip?.element === this.#tooltipTarget) {
+      const coreTip = game.tooltip?.tooltip;
+      if (coreTip?.classList.contains("paragon-item-tooltip") && coreTip.classList.contains("active")) {
+        tipEl = coreTip;
+      }
+    }
+    if (!tipEl) return false;
     const cardSource = tipEl.querySelector(".pg-tt-card");
     if (!cardSource) return false;
 
@@ -1235,7 +1272,9 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     pinnedEl.style.setProperty("--pg-pinned-width", `${Math.round(rect.width)}px`);
     pinnedEl.style.left = `${Math.round(rect.left)}px`;
     pinnedEl.style.top = `${Math.round(rect.top)}px`;
-    pinnedEl.appendChild(cardSource.cloneNode(true));
+    const clonedCard = cardSource.cloneNode(true);
+    clonedCard.querySelector(".pg-tt-bd-body")?.setAttribute("tabindex", "0");
+    pinnedEl.appendChild(clonedCard);
     document.body.appendChild(pinnedEl);
 
     this.#cancelItemTooltip();
@@ -1247,16 +1286,10 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     this.#cancelItemTooltip();
     if (this.#itemContextMenu && ui.context === this.#itemContextMenu) return;
     if (document.getElementById("context-menu")) return;
-    if (!statKey || !game.tooltip) return;
+    if (!statKey) return;
 
     const token = ++this.#tooltipToken;
     this.#tooltipTarget = el;
-    const isRightSide = el.getBoundingClientRect().right > window.innerWidth * 0.62;
-    const directions = foundry.helpers?.interaction?.TooltipManager?.TOOLTIP_DIRECTIONS ?? {
-      LEFT: "LEFT",
-      RIGHT: "RIGHT",
-    };
-    const direction = isRightSide ? directions.LEFT : directions.RIGHT;
 
     const activateNow = () => {
       this.#tooltipTimer = null;
@@ -1268,11 +1301,115 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         actorUuid: this.document.uuid,
       });
       if (token !== this.#tooltipToken || !el.isConnected) return;
-      game.tooltip.activate(el, {
-        html,
-        cssClass: "paragon-item-tooltip paragon-stat-tooltip",
-        direction,
-      });
+      const tmp = document.createElement("div");
+      tmp.innerHTML = html.trim();
+      const cardEl = tmp.querySelector(".pg-tt-card");
+      if (!cardEl) return;
+
+      // Render in Paragon's own hover popover (independent of Foundry TooltipManager's 500ms deactivation timer)
+      // so WCAG 1.4.13 hoverable/scrollable/Escape-dismissible behavior works reliably at runtime.
+      // ARIA role="tooltip" must not enter sequential Tab order (including Chrome 132+ scrollable focus);
+      // set tabindex="-1" on the hover copy and restore tabindex="0" only on promoted pinned dialogs.
+      cardEl.querySelectorAll("[tabindex]").forEach((node) => node.setAttribute("tabindex", "-1"));
+      const popEl = document.createElement("aside");
+      popEl.id = `paragon-stat-hover-${this.id}-${token}`;
+      popEl.className = "paragon-stat-hover-popover paragon-item-tooltip is-paragon-hover";
+      popEl.setAttribute("role", "tooltip");
+      popEl.dataset.paragonStatHover = statKey;
+      popEl.style.setProperty("--pg-pinned-width", "310px");
+      // Always stack hover popovers above any pinned breakdown cards and Foundry's core tooltip layer
+      popEl.style.zIndex = String(++nextPinnedTooltipZ);
+      popEl.appendChild(cardEl);
+      document.body.appendChild(popEl);
+      el.setAttribute("aria-describedby", popEl.id);
+
+      const anchorRect = el.getBoundingClientRect();
+      const popRect = popEl.getBoundingClientRect();
+      const popWidth = Math.max(260, popRect.width || 310);
+      const popHeight = popRect.height || 260;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const pad = 8;
+      let left;
+      let top;
+      if (anchorRect.right + 10 + popWidth <= vw - pad) {
+        // Prefer right of trigger
+        left = anchorRect.right + 10;
+        top = Math.max(pad, Math.min(vh - popHeight - pad, anchorRect.top));
+      } else if (anchorRect.left - pad - popWidth >= pad) {
+        // Fallback left of trigger
+        left = anchorRect.left - popWidth - pad;
+        top = Math.max(pad, Math.min(vh - popHeight - pad, anchorRect.top));
+      } else if (anchorRect.bottom + pad + popHeight <= vh - pad) {
+        // Narrow viewport fallback: below trigger (never overlapping the roll button)
+        left = Math.max(pad, Math.min(vw - popWidth - pad, anchorRect.left));
+        top = anchorRect.bottom + pad;
+      } else if (anchorRect.top - pad - popHeight >= pad) {
+        // Narrow viewport fallback: above trigger
+        left = Math.max(pad, Math.min(vw - popWidth - pad, anchorRect.left));
+        top = anchorRect.top - popHeight - pad;
+      } else {
+        // Constrained viewport: pick vertical side with more available space and cap height strictly to available room
+        // so the hover popover never overlaps the clickable trigger.
+        left = Math.max(pad, Math.min(vw - popWidth - pad, anchorRect.left));
+        const spaceBelow = Math.floor(vh - anchorRect.bottom - pad * 2);
+        const spaceAbove = Math.floor(anchorRect.top - pad * 2);
+        const bestSpace = Math.max(spaceBelow, spaceAbove);
+        if (bestSpace < 48) {
+          popEl.remove();
+          el.removeAttribute("aria-describedby");
+          return;
+        }
+        if (spaceBelow >= spaceAbove) {
+          top = anchorRect.bottom + pad;
+          popEl.style.maxHeight = `${spaceBelow}px`;
+        } else {
+          popEl.style.maxHeight = `${spaceAbove}px`;
+          top = Math.max(pad, anchorRect.top - Math.min(popHeight, spaceAbove) - pad);
+        }
+      }
+      popEl.style.left = `${Math.round(left)}px`;
+      popEl.style.top = `${Math.round(top)}px`;
+      this.#hoverStatEl = popEl;
+
+      const onPopEnter = () => {
+        if (this.#tooltipLeaveTimer) {
+          clearTimeout(this.#tooltipLeaveTimer);
+          this.#tooltipLeaveTimer = null;
+        }
+      };
+      const onPopLeave = () => this.#scheduleStatTooltipDismiss(el);
+      const onGlobalKeydown = (ev) => {
+        if (this.#hoverStatEl !== popEl) return;
+        const activeEl = document.activeElement;
+        const isTyping = activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT" || activeEl.isContentEditable);
+        const isInPinnedDialog = Boolean(activeEl?.closest?.(".paragon-pinned-tooltip"));
+        if (ev.key === "Escape") {
+          this.#cancelItemTooltip();
+          if (!isTyping && !isInPinnedDialog) {
+            ev.preventDefault();
+            ev.stopPropagation();
+          }
+          return;
+        }
+        const isNativeControlActivation = isNativeControlActivationEvent(ev)
+          && Boolean(activeEl?.matches?.('button, a[href], summary, [role="button"], [tabindex="0"]'));
+        const isFocusedStatTrigger = Boolean(activeEl?.closest?.('[data-paragon-tooltip="stat"]'));
+        // Allow mouse-hover users (without focus on a stat trigger) to press the configured pin shortcut to pin the visible hover card
+        if (!isTyping && !isNativeControlActivation && !isFocusedStatTrigger && activeEl !== el && this.#matchesPinKeybinding(ev)) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          this.#pinActiveTooltip({ focusClose: true });
+        }
+      };
+      popEl.addEventListener("pointerenter", onPopEnter);
+      popEl.addEventListener("pointerleave", onPopLeave);
+      window.addEventListener("keydown", onGlobalKeydown, true);
+      this.#tooltipHoverCleanup = () => {
+        popEl.removeEventListener("pointerenter", onPopEnter);
+        popEl.removeEventListener("pointerleave", onPopLeave);
+        window.removeEventListener("keydown", onGlobalKeydown, true);
+      };
     };
 
     if (immediate) {
@@ -1282,11 +1419,23 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     }
   }
 
-  #openOrPinStatBreakdown(el, statKey, { focusClose = true } = {}) {
+  #scheduleStatTooltipDismiss(el) {
+    if (this.#tooltipLeaveTimer) clearTimeout(this.#tooltipLeaveTimer);
+    this.#tooltipLeaveTimer = setTimeout(() => {
+      this.#tooltipLeaveTimer = null;
+      if (this.#tooltipTarget !== el) return;
+      // Keep the popover open while either pointer or keyboard focus remains on the trigger or popover
+      if (document.activeElement === el || el.matches(":hover") || this.#hoverStatEl?.matches(":hover")) return;
+      this.#cancelItemTooltip();
+    }, 180);
+  }
+
+  #openOrPinStatBreakdown(el, statKey, { focusClose = true, returnFocusEl = null, returnFocusSelector = "" } = {}) {
     if (!statKey) return;
-    const priorFocus = el instanceof HTMLElement ? el : null;
+    const priorFocus = returnFocusEl instanceof HTMLElement ? returnFocusEl : (el instanceof HTMLElement ? el : null);
     const statOrigin = el?.dataset?.statOrigin || "";
-    const priorFocusSelector = `[data-paragon-tooltip='stat'][data-stat-key='${CSS.escape(statKey)}']${statOrigin ? `[data-stat-origin='${CSS.escape(statOrigin)}']` : ""}`;
+    const priorFocusSelector = returnFocusSelector
+      || `[data-paragon-tooltip='stat'][data-stat-key='${CSS.escape(statKey)}']${statOrigin ? `[data-stat-origin='${CSS.escape(statOrigin)}']` : ""}`;
     if (this.#focusExistingStatPin(statKey, { focusClose, priorFocus, priorFocusSelector })) return;
 
     const actorUuid = this.document.uuid;
@@ -1318,12 +1467,12 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     this.#trackLockedTooltip(pinnedEl, { focusClose, priorFocus, priorFocusSelector });
   }
 
-  #refreshSingleStatPin(pinnedEl) {
+  #refreshSingleStatPin(pinnedEl, sharedOpts = undefined) {
     if (!pinnedEl?.isConnected) return;
     const statKey = pinnedEl.dataset.paragonStatPin;
     const actorUuid = pinnedEl.dataset.actorUuid;
     if (!statKey || actorUuid !== this.document.uuid) return;
-    const breakdown = resolveStatBreakdown(statKey, this.document);
+    const breakdown = resolveStatBreakdown(statKey, this.document, sharedOpts);
     if (!breakdown) return;
 
     const html = buildStatBreakdownTooltipHTML(breakdown, { sheetId: this.id, actorUuid });
@@ -1361,12 +1510,37 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
   }
 
   #refreshLiveStatPins() {
+    const actorPins = [];
     for (const pinnedEl of this.#lockedTooltips) {
       if (!pinnedEl.isConnected) continue;
       if (pinnedEl.dataset.paragonStatPin && pinnedEl.dataset.actorUuid === this.document.uuid) {
-        this.#refreshSingleStatPin(pinnedEl);
+        actorPins.push(pinnedEl);
       }
     }
+    if (!actorPins.length) return;
+    let sharedRollData;
+    try {
+      sharedRollData = typeof this.document.getRollData === "function" ? this.document.getRollData() : undefined;
+    } catch {
+      sharedRollData = {};
+    }
+    const sharedOpts = {
+      rollData: sharedRollData,
+      effects: [...(this.document.appliedEffects ?? [])],
+      _renderCache: {},
+    };
+    for (const pinnedEl of actorPins) {
+      this.#refreshSingleStatPin(pinnedEl, sharedOpts);
+    }
+  }
+
+  #matchesPinKeybinding(ev) {
+    const KeyboardManager = foundry?.helpers?.interaction?.KeyboardManager;
+    if (typeof KeyboardManager?._getMatchingActions === "function") {
+      return matchesPinKeybinding(ev, { actionId: `${MODULE_ID}.pinTooltip`, KeyboardManager });
+    }
+    const bindings = game.keybindings?.get?.(MODULE_ID, "pinTooltip");
+    return matchesPinKeybinding(ev, { bindings, KeyboardManager });
   }
 
   #scheduleItemTooltip(el, itemId) {
@@ -1729,8 +1903,19 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const hasSpells = (actor.itemTypes.magia?.length ?? 0) > 0;
     const castAttrKey = system.attributes?.conjuracao;
 
-    const defenseBd = buildDefenseBreakdown(actor);
-    const spellDCBd = buildSpellDCBreakdown(actor);
+    let safeRollData;
+    try {
+      safeRollData = typeof actor.getRollData === "function" ? actor.getRollData() : undefined;
+    } catch {
+      safeRollData = {};
+    }
+    const breakdownOpts = {
+      rollData: safeRollData,
+      effects: [...(actor.appliedEffects ?? [])],
+      _renderCache: {},
+    };
+    const defenseBd = buildDefenseBreakdown(actor, breakdownOpts);
+    const spellDCBd = buildSpellDCBreakdown(actor, breakdownOpts);
     const spellDC = hasSpells ? spellDCBd.total : null;
 
     const outrosDelta = defenseBd.meta.outrosDerived - defenseBd.meta.outrosSource;
@@ -1780,13 +1965,33 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
 
     const abilities = ABILITY_KEYS.map((key) => {
       const atr = system.atributos?.[key] ?? { value: 0, base: 0 };
+      const bd = buildAbilityBreakdown(actor, key, breakdownOpts);
+      const full = game.i18n.localize(ABILITY_LABELS[key].full);
+      const value = bd?.total ?? (atr.value ?? 0);
+      const signed = bd?.totalText ?? formatSigned(value);
+      const state = bd?.state ?? "neutral";
+      const stateLabel = bd?.stateLabel ?? "";
       return {
         key,
         abbr: ABILITY_LABELS[key].abbr,
-        full: game.i18n.localize(ABILITY_LABELS[key].full),
-        value: atr.value ?? 0,
-        signed: formatSigned(atr.value ?? 0),
+        full,
+        value,
+        signed,
         base: atr.base ?? 0,
+        baseSource: bd?.meta?.baseSource ?? (atr.base ?? 0),
+        state,
+        stateLabel,
+        inspectLabel: game.i18n.format("PARAGON.Breakdown.InspectHint", { stat: full }),
+        ariaLabel: (() => {
+          const pinKey = formatPinKeybindingLabel({
+            bindings: game.keybindings?.get?.(MODULE_ID, "pinTooltip"),
+            excludeNativeActivation: true,
+          });
+          const hint = pinKey
+            ? game.i18n.format("PARAGON.Breakdown.AbilityInspectHint", { stat: full, key: pinKey })
+            : game.i18n.format("PARAGON.Breakdown.AbilityInspectHintUnbound", { stat: full });
+          return `${full}: ${signed}${state !== "neutral" ? ` (${stateLabel})` : ""} — ${hint}`;
+        })(),
       };
     });
 
@@ -3175,6 +3380,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     if (!this.#resizeListener) {
       this.#resizeListener = () => {
         this.updateFullscreenBounds();
+        if (this.#hoverStatEl) this.#cancelItemTooltip();
         for (const lockedEl of this.#lockedTooltips) {
           if (lockedEl.isConnected) this.#clampLockedTooltip(lockedEl);
         }
@@ -3323,22 +3529,39 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       const statKey = el.dataset.statKey;
       el.addEventListener("pointerenter", (ev) => {
         if (ev.buttons !== 0) return;
+        if (this.#tooltipLeaveTimer) {
+          clearTimeout(this.#tooltipLeaveTimer);
+          this.#tooltipLeaveTimer = null;
+        }
+        if (this.#tooltipTarget === el && this.#hoverStatEl?.isConnected) return;
         this.#scheduleStatTooltip(el, statKey);
       });
       el.addEventListener("pointerleave", () => {
-        this.#cancelItemTooltip();
+        this.#scheduleStatTooltipDismiss(el);
       });
       el.addEventListener("focus", () => {
         if (el.matches(":focus-visible")) this.#scheduleStatTooltip(el, statKey, { immediate: true });
       });
       el.addEventListener("blur", () => {
-        if (this.#tooltipTarget === el) this.#cancelItemTooltip();
+        if (this.#tooltipTarget !== el) return;
+        if (el.matches(":hover") || this.#hoverStatEl?.matches(":hover")) return;
+        this.#cancelItemTooltip();
       });
       el.addEventListener("keydown", (ev) => {
         if (ev.key === "Escape" && this.#tooltipTarget === el) {
           ev.preventDefault();
           ev.stopPropagation();
           this.#cancelItemTooltip();
+          return;
+        }
+        // Foundry v14 suppresses global keybindings while a form button is focused; match the configured `pinTooltip` binding locally.
+        // Preserve native Enter/Space button activation on roll buttons even if the user bound Enter/Space to pinTooltip.
+        const isNativeRollActivation = el.dataset.statClick === "pass" && isNativeControlActivationEvent(ev);
+        if (!isNativeRollActivation && this.#matchesPinKeybinding(ev)) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (this.#tooltipTarget === el && this.#pinActiveTooltip({ focusClose: true })) return;
+          this.#openOrPinStatBreakdown(el, statKey, { focusClose: true });
         }
       });
       el.addEventListener("mousedown", (ev) => {
@@ -3348,16 +3571,66 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         if (ev.button === 1) {
           ev.preventDefault();
           ev.stopPropagation();
-          if (!this.#pinActiveTooltip({ focusClose: true })) {
-            this.#openOrPinStatBreakdown(el, statKey, { focusClose: true });
-          }
+          if (this.#tooltipTarget === el && this.#pinActiveTooltip({ focusClose: true })) return;
+          this.#openOrPinStatBreakdown(el, statKey, { focusClose: true });
         }
       });
-      el.addEventListener("click", (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        this.#openOrPinStatBreakdown(el, statKey, { focusClose: true });
-      });
+      if (el.dataset.statClick === "pass") {
+        let longPressed = false;
+        let pressX = 0;
+        let pressY = 0;
+        const clearLongPress = () => {
+          if (this.#longPressTimer) {
+            clearTimeout(this.#longPressTimer);
+            this.#longPressTimer = null;
+          }
+        };
+        el.addEventListener("pointerdown", (ev) => {
+          longPressed = false;
+          clearLongPress();
+          if (ev.pointerType !== "touch" && ev.pointerType !== "pen") return;
+          pressX = ev.clientX;
+          pressY = ev.clientY;
+          this.#longPressTimer = setTimeout(() => {
+            this.#longPressTimer = null;
+            if (!el.isConnected) return;
+            longPressed = true;
+            this.#openOrPinStatBreakdown(el, statKey, { focusClose: true });
+          }, 380);
+        });
+        el.addEventListener("pointermove", (ev) => {
+          if (!this.#longPressTimer) return;
+          if (Math.hypot(ev.clientX - pressX, ev.clientY - pressY) > 10) clearLongPress();
+        });
+        el.addEventListener("pointerup", clearLongPress);
+        el.addEventListener("pointercancel", () => {
+          clearLongPress();
+          longPressed = false;
+        });
+        el.addEventListener("contextmenu", (ev) => {
+          if (this.#longPressTimer || longPressed) {
+            ev.preventDefault();
+            clearLongPress();
+          }
+        });
+        el.addEventListener("click", (ev) => {
+          clearLongPress();
+          if (longPressed && ev.detail !== 0) {
+            longPressed = false;
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+          }
+          longPressed = false;
+          this.#cancelItemTooltip();
+        });
+      } else {
+        el.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          this.#openOrPinStatBreakdown(el, statKey, { focusClose: true });
+        });
+      }
     });
 
     // Right-click on "+ Novo Efeito" opens the direct native ActiveEffect sheet instead of the wizard
@@ -3681,6 +3954,17 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const key = target.dataset.ability;
     if (!key || typeof this.document.rollAtributo !== "function") return;
     await this.document.rollAtributo(key, { event });
+  }
+
+  static #onInspectAbility(_event, target) {
+    const key = target.dataset.ability;
+    if (!key) return;
+    const anchor = target.closest(".paragon-vability-row")?.querySelector(".paragon-vability-mod") ?? target;
+    this.#openOrPinStatBreakdown(anchor, `ability:${key}`, {
+      focusClose: true,
+      returnFocusEl: target,
+      returnFocusSelector: `button[data-action='inspectAbility'][data-ability='${CSS.escape(key)}']`,
+    });
   }
 
   static async #onRollSkill(event, target) {
