@@ -179,7 +179,7 @@ function buildItemFactsHTML(facts) {
   return `<div class="pg-tt-facts">${parts.join('<span class="pg-tt-facts-sep" aria-hidden="true">·</span>')}</div>`;
 }
 
-function buildBreakdownRowHTML(row, { isPinned }) {
+function buildBreakdownRowHTML(row) {
   const diagBadges = (row.diagnostics ?? [])
     .map((d) => `<span class="pg-tt-eff-pill is-warn">${esc(d.label)}</span>`)
     .join("");
@@ -211,38 +211,28 @@ function buildBreakdownRowHTML(row, { isPinned }) {
   }
 
   let detailHtml = "";
-  if (!isPinned) {
-    const summaryBits = [];
-    if (row.hoverChangeSummary) summaryBits.push(row.hoverChangeSummary);
-    else if (row.emptyNote) summaryBits.push(row.emptyNote);
-    if (row.onUseMeta?.targetSummary) summaryBits.push(row.onUseMeta.targetSummary);
-    if (summaryBits.length) {
-      detailHtml = `<div class="pg-tt-eff-summary">${esc(summaryBits.join(" · "))}</div>`;
-    }
-  } else {
-    const lines = [];
-    if (row.onUseMeta?.targetSummary) {
-      lines.push(`<div class="pg-tt-eff-scope">${esc(row.onUseMeta.targetSummary)}</div>`);
-    }
-    for (const ch of row.changes ?? []) {
-      const polCls = ch.polarity === "better" ? "is-better" : (ch.polarity === "worse" ? "is-worse" : "");
-      const noteTxt = ch.notes?.length ? `<span class="pg-tt-eff-note">· ${esc(ch.notes.join("; "))}</span>` : "";
-      lines.push(
-        `<div class="pg-tt-eff-change ${polCls}"><span>${esc(ch.label)}</span><strong>${esc(ch.valueText)}</strong>${noteTxt}</div>`,
-      );
-    }
-    if (row.statuses?.length) {
-      lines.push(`<div class="pg-tt-eff-note">${esc(row.statuses.join(", "))}</div>`);
-    }
-    if (row.emptyNote) {
-      lines.push(`<div class="pg-tt-eff-note">${esc(row.emptyNote)}</div>`);
-    }
-    for (const n of row.onUseMeta?.notes ?? []) {
-      lines.push(`<div class="pg-tt-eff-note">${esc(n)}</div>`);
-    }
-    if (lines.length) {
-      detailHtml = `<div class="pg-tt-eff-details">${lines.join("")}</div>`;
-    }
+  const lines = [];
+  if (row.onUseMeta?.targetSummary) {
+    lines.push(`<div class="pg-tt-eff-scope">${esc(row.onUseMeta.targetSummary)}</div>`);
+  }
+  for (const ch of row.changes ?? []) {
+    const polCls = ch.polarity === "better" ? "is-better" : (ch.polarity === "worse" ? "is-worse" : "");
+    const noteTxt = ch.notes?.length ? `<span class="pg-tt-eff-note">· ${esc(ch.notes.join("; "))}</span>` : "";
+    lines.push(
+      `<div class="pg-tt-eff-change ${polCls}"><span>${esc(ch.label)}</span><strong>${esc(ch.valueText)}</strong>${noteTxt}</div>`,
+    );
+  }
+  if (row.statuses?.length) {
+    lines.push(`<div class="pg-tt-eff-note">${esc(row.statuses.join(", "))}</div>`);
+  }
+  if (row.emptyNote) {
+    lines.push(`<div class="pg-tt-eff-note">${esc(row.emptyNote)}</div>`);
+  }
+  for (const n of row.onUseMeta?.notes ?? []) {
+    lines.push(`<div class="pg-tt-eff-note">${esc(n)}</div>`);
+  }
+  if (lines.length) {
+    detailHtml = `<div class="pg-tt-eff-details">${lines.join("")}</div>`;
   }
 
   const catCls = `is-${esc(row.category || "custom")}`;
@@ -303,7 +293,7 @@ function buildBreakdownCardHTML({
     ? `<section class="pg-tt-eff-section">
         <div class="pg-tt-eff-section-label">${esc(game.i18n.localize("PARAGON.ItemBreakdown.SectionEffects"))}</div>
         <div class="pg-tt-eff-list">
-          ${displayRows.map((r) => buildBreakdownRowHTML(r, { isPinned })).join("")}
+          ${displayRows.map((r) => buildBreakdownRowHTML(r)).join("")}
         </div>
       </section>`
     : "";
