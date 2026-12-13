@@ -213,6 +213,7 @@ export const ONUSE_KEY_LABELS = Object.freeze({
   passos: "Passos de Dano",
   roll: "Rolagem",
   ignoraRD: "Ignora RD do alvo",
+  efeito: "Aplica efeito",
 });
 
 const MODIFIER_KEY_LABELS = Object.freeze({
@@ -285,6 +286,15 @@ export function humanizeChangeKey(key, { localize, skillLabels, damageTypeLabels
   if (k.startsWith("system.attributes.pv")) return loc("PARAGON.Header.PV");
   if (k.startsWith("system.attributes.pm")) return loc("PARAGON.Header.PM");
   if (k.startsWith("system.attributes.cd")) return "CD";
+  if (k.startsWith("system.attributes.carga") || k === "carga" || k.startsWith("carga.")) return "Carga";
+  if (k.startsWith("system.attributes.iniciativa") || k === "iniciativa") return "Iniciativa";
+  if (k.startsWith("system.attributes.conjuracao")) return "CD Magia";
+  if (k === "system.attributes.treino") return "Bônus de Treino";
+  if (k === "system.tracos.tamanho") return "Tamanho";
+  if (k.startsWith("system.tracos.sentidos")) return "Sentidos";
+  if (k.startsWith("system.tracos.ic")) return "Imunidade a Condições";
+  if (k.startsWith("system.tracos.idiomas")) return "Idiomas";
+  if (k === "system.detalhes.deslocamento") return "Deslocamento";
 
   const modAttrMatch = k.match(/^system\.modificadores\.atributos\.([a-z]+)$/);
   if (modAttrMatch) {

@@ -225,9 +225,6 @@ function buildBreakdownRowHTML(row) {
   if (row.statuses?.length) {
     lines.push(`<div class="pg-tt-eff-note">${esc(row.statuses.join(", "))}</div>`);
   }
-  if (row.emptyNote) {
-    lines.push(`<div class="pg-tt-eff-note">${esc(row.emptyNote)}</div>`);
-  }
   for (const n of row.onUseMeta?.notes ?? []) {
     lines.push(`<div class="pg-tt-eff-note">${esc(n)}</div>`);
   }
