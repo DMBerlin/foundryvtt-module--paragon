@@ -287,17 +287,6 @@ function buildBreakdownCardHTML({
         .join("")}</div>`
     : "";
 
-  const metricNotes = [];
-  for (const m of model.metrics) {
-    const list = isPinned ? (m.notes ?? []) : (m.notes ?? []).slice(0, 1);
-    for (const n of list) {
-      if (n && !metricNotes.includes(n)) metricNotes.push(n);
-    }
-  }
-  const metricsNotesHtml = metricNotes.length
-    ? `<div class="pg-tt-metrics-notes">${metricNotes.map((n) => `<span class="pg-tt-metric-note">${esc(n)}</span>`).join("")}</div>`
-    : "";
-
   const metricsHtml = model.metrics.length
     ? `<div class="pg-tt-metrics-wrap">
         <div class="pg-tt-metrics">${model.metrics
@@ -306,8 +295,6 @@ function buildBreakdownCardHTML({
             return `<div class="pg-tt-metric${polCls}"><small>${esc(m.label)}</small><strong>${esc(m.value)}</strong></div>`;
           })
           .join("")}</div>
-        ${metricsNotesHtml}
-        ${model.metricsSubtitle ? `<div class="pg-tt-metrics-sub">${esc(model.metricsSubtitle)}</div>` : ""}
       </div>`
     : "";
 
