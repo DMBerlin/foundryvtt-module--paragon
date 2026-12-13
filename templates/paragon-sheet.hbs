@@ -460,11 +460,38 @@
                 </strong>
               </button>
               {{#each saveSkills as |sk|}}
-                <button type="button" class="paragon-def-tile is-rollable" data-action="rollSkill" data-skill="{{sk.key}}">
-                  <i class="fa-solid fa-dice-d20"></i>
-                  <small>{{sk.label}}</small>
-                  <strong>{{sk.signed}}</strong>
-                </button>
+                <span class="paragon-save-slot">
+                  <button
+                    type="button"
+                    class="paragon-def-tile is-rollable is-state-{{sk.state}}"
+                    data-action="rollSkill"
+                    data-skill="{{sk.key}}"
+                    data-paragon-tooltip="stat"
+                    data-stat-key="skill:{{sk.key}}"
+                    data-stat-origin="summary"
+                    data-stat-click="pass"
+                    aria-label="{{sk.ariaLabel}}"
+                  >
+                    <i class="fa-solid fa-dice-d20"></i>
+                    <small>{{sk.label}}</small>
+                    <strong>
+                      {{sk.signed}}
+                      {{#unless (eq sk.state "neutral")}}
+                        <span class="paragon-stat-pip is-{{sk.state}}" aria-hidden="true"></span>
+                      {{/unless}}
+                    </strong>
+                  </button>
+                  <button
+                    type="button"
+                    class="paragon-skill-inspect"
+                    data-action="inspectSkill"
+                    data-skill="{{sk.key}}"
+                    data-stat-origin="summary"
+                    aria-label="{{sk.inspectLabel}}"
+                  >
+                    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                  </button>
+                </span>
               {{/each}}
               {{#if spellDC}}
                 <button
@@ -832,13 +859,40 @@
                 </header>
                 <div class="paragon-saves-list">
                   {{#each saveSkills as |sk|}}
-                    <button type="button" class="paragon-check-pill {{#if sk.trained}}is-trained{{/if}}" data-action="rollSkill" data-skill="{{sk.key}}">
-                      <span>
-                        {{#if sk.trained}}<i class="fa-solid fa-circle-check paragon-trained-icon"></i>{{/if}}
-                        {{sk.label}}
-                      </span>
-                      <strong class="paragon-check-val">{{sk.signed}}</strong>
-                    </button>
+                    <span class="paragon-save-slot">
+                      <button
+                        type="button"
+                        class="paragon-check-pill is-state-{{sk.state}} {{#if sk.trained}}is-trained{{/if}}"
+                        data-action="rollSkill"
+                        data-skill="{{sk.key}}"
+                        data-paragon-tooltip="stat"
+                        data-stat-key="skill:{{sk.key}}"
+                        data-stat-origin="combat"
+                        data-stat-click="pass"
+                        aria-label="{{sk.ariaLabel}}"
+                      >
+                        <span>
+                          {{#if sk.trained}}<i class="fa-solid fa-circle-check paragon-trained-icon"></i>{{/if}}
+                          {{sk.label}}
+                        </span>
+                        <strong class="paragon-check-val">
+                          {{sk.signed}}
+                          {{#unless (eq sk.state "neutral")}}
+                            <span class="paragon-stat-pip is-{{sk.state}}" aria-hidden="true"></span>
+                          {{/unless}}
+                        </strong>
+                      </button>
+                      <button
+                        type="button"
+                        class="paragon-skill-inspect"
+                        data-action="inspectSkill"
+                        data-skill="{{sk.key}}"
+                        data-stat-origin="combat"
+                        aria-label="{{sk.inspectLabel}}"
+                      >
+                        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                      </button>
+                    </span>
                   {{/each}}
                 </div>
               </section>
@@ -1438,8 +1492,31 @@
                     <span class="paragon-skill-atr">{{sk.atributoAbbr}}</span>
                   {{/if}}
 
-                  <button type="button" class="paragon-skill-total" data-action="rollSkill" data-skill="{{sk.key}}">
+                  <button
+                    type="button"
+                    class="paragon-skill-total is-state-{{sk.state}}"
+                    data-action="rollSkill"
+                    data-skill="{{sk.key}}"
+                    data-paragon-tooltip="stat"
+                    data-stat-key="skill:{{sk.key}}"
+                    data-stat-origin="skills"
+                    data-stat-click="pass"
+                    aria-label="{{sk.ariaLabel}}"
+                  >
                     {{sk.signed}}
+                    {{#unless (eq sk.state "neutral")}}
+                      <span class="paragon-stat-pip is-{{sk.state}}" aria-hidden="true"></span>
+                    {{/unless}}
+                  </button>
+                  <button
+                    type="button"
+                    class="paragon-skill-inspect"
+                    data-action="inspectSkill"
+                    data-skill="{{sk.key}}"
+                    data-stat-origin="skills"
+                    aria-label="{{sk.inspectLabel}}"
+                  >
+                    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
                   </button>
                 </div>
               {{/each}}

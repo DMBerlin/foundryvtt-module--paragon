@@ -420,7 +420,9 @@ export function buildStatBreakdownTooltipHTML(breakdown, { sheetId = "", actorUu
 
   const iconClass = breakdown.key === "spellDC"
     ? "fa-solid fa-sparkles"
-    : ABILITY_TOOLTIP_ICONS[breakdown.key] ?? "fa-solid fa-shield-halved";
+    : String(breakdown.key ?? "").startsWith("skill:")
+      ? "fa-solid fa-dice-d20"
+      : ABILITY_TOOLTIP_ICONS[breakdown.key] ?? "fa-solid fa-shield-halved";
   const stateClass = breakdown.state && breakdown.state !== "neutral" ? ` is-${esc(breakdown.state)}` : "";
   const stateBadge = breakdown.state && breakdown.state !== "neutral"
     ? `<span class="pg-tt-bd-state${stateClass}">${esc(breakdown.stateLabel)}</span>`

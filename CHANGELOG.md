@@ -6,6 +6,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## Unreleased
 
+### Added
+
+- **Detalhamento visual de Perícias:** recibo interativo no hover (fixável com clique do meio ou `T`, preservando o clique esquerdo para rolagem) sobre os totais de perícias nas abas Perícias, Resumo e Combate, detalhando ½ nível, atributo-chave, treino, tamanho, penalidade de armadura, modificadores globais e efeitos ativos com indicadores de fortalecimento/penalidade.
+
 ## v0.8.0 - 2026-12-13
 
 **Compatibilidade:** Foundry VTT (mínimo 14, verificado 14.370) · Tormenta20 (mínimo 1.6.6, verificado 1.6.7)

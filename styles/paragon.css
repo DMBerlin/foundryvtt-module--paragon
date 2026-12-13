@@ -610,7 +610,46 @@
   border-radius: 4px;
 }
 
-.paragon-vability-inspect {
+.paragon-save-slot {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.paragon-save-slot > .paragon-def-tile,
+.paragon-save-slot > .paragon-check-pill {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+}
+
+.paragon-save-slot > .paragon-skill-inspect,
+.paragon-skill-row > .paragon-skill-inspect {
+  position: static;
+  transform: none;
+  flex: 0 0 0;
+  width: 0;
+  height: auto;
+  border-width: 0;
+}
+
+.paragon-save-slot > .paragon-skill-inspect:focus-visible,
+.paragon-skill-row > .paragon-skill-inspect:focus-visible {
+  flex: 0 0 1.55rem;
+  width: 1.55rem;
+  height: 1.55rem;
+  margin-left: 0.2rem;
+  border-width: 1px;
+}
+
+.paragon-save-slot > .paragon-skill-inspect:focus-visible {
+  height: auto;
+}
+
+.paragon-vability-inspect,
+.paragon-skill-inspect {
   position: absolute;
   right: 0.2rem;
   top: 50%;
@@ -630,7 +669,8 @@
   z-index: 3;
 }
 
-.paragon-vability-inspect:focus-visible {
+.paragon-vability-inspect:focus-visible,
+.paragon-skill-inspect:focus-visible {
   width: 1.55rem;
   height: 1.55rem;
   clip-path: none;
@@ -2094,7 +2134,17 @@
 }
 
 .paragon-trained-icon { color: var(--pg-accent); font-size: 0.68rem; margin-right: 0.2rem; }
-.paragon-check-val { font-family: var(--pg-font-display); color: var(--pg-accent); }
+.paragon-check-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.24rem;
+  font-family: var(--pg-font-display);
+  color: var(--pg-accent);
+}
+
+.paragon-check-pill.is-state-buffed .paragon-check-val { color: #8fd68a; }
+.paragon-check-pill.is-state-debuffed .paragon-check-val { color: #e57d6a; }
+.paragon-check-pill.is-state-mixed .paragon-check-val { color: #f3d796; }
 
 .paragon-item-list,
 .paragon-effect-list {
@@ -3097,9 +3147,20 @@
   pointer-events: none;
 }
 
-.paragon-def-tile.is-inspectable .paragon-stat-pip {
+.paragon-def-tile.is-inspectable .paragon-stat-pip,
+.paragon-def-tile.is-rollable .paragon-stat-pip {
   left: calc(100% + 0.24rem);
 }
+
+.paragon-def-tile.is-rollable strong {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.paragon-def-tile.is-rollable.is-state-buffed strong { color: #8fd68a; }
+.paragon-def-tile.is-rollable.is-state-debuffed strong { color: #e57d6a; }
+.paragon-def-tile.is-rollable.is-state-mixed strong { color: #f3d796; }
 
 .paragon-stat-pip.is-buffed {
   border-left: 4px solid transparent;
@@ -3121,7 +3182,9 @@
   border-radius: 1px;
 }
 
-.paragon-vability-mod .paragon-stat-pip {
+.paragon-vability-mod .paragon-stat-pip,
+.paragon-skill-total .paragon-stat-pip,
+.paragon-check-val .paragon-stat-pip {
   position: static;
   left: auto;
   top: auto;
@@ -3129,19 +3192,25 @@
   flex: 0 0 auto;
 }
 
-.paragon-vability-mod .paragon-stat-pip.is-buffed {
+.paragon-vability-mod .paragon-stat-pip.is-buffed,
+.paragon-skill-total .paragon-stat-pip.is-buffed,
+.paragon-check-val .paragon-stat-pip.is-buffed {
   border-left-width: 3px;
   border-right-width: 3px;
   border-bottom-width: 5px;
 }
 
-.paragon-vability-mod .paragon-stat-pip.is-debuffed {
+.paragon-vability-mod .paragon-stat-pip.is-debuffed,
+.paragon-skill-total .paragon-stat-pip.is-debuffed,
+.paragon-check-val .paragon-stat-pip.is-debuffed {
   border-left-width: 3px;
   border-right-width: 3px;
   border-top-width: 5px;
 }
 
-.paragon-vability-mod .paragon-stat-pip.is-mixed {
+.paragon-vability-mod .paragon-stat-pip.is-mixed,
+.paragon-skill-total .paragon-stat-pip.is-mixed,
+.paragon-check-val .paragon-stat-pip.is-mixed {
   width: 5px;
   height: 5px;
   transform: rotate(45deg);
@@ -3385,6 +3454,7 @@
 }
 
 .paragon-skill-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -3479,22 +3549,29 @@
 }
 
 .paragon-skill-total {
-  min-width: 2.4rem;
+  min-width: 3.55rem;
   height: 1.6rem;
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 0.22rem;
   background: rgba(243, 215, 150, 0.1);
   border: 1px solid var(--pg-border);
   border-radius: 4px;
   color: var(--pg-accent-bright);
   font-family: var(--pg-font-display);
+  font-variant-numeric: tabular-nums;
   font-weight: 700;
   font-size: 0.84rem;
+  white-space: nowrap;
   cursor: pointer;
-  padding: 0 0.3rem;
+  padding: 0 0.35rem;
 }
+
+.paragon-skill-total.is-state-buffed { color: #8fd68a; border-color: rgba(143, 214, 138, 0.45); }
+.paragon-skill-total.is-state-debuffed { color: #e57d6a; border-color: rgba(229, 125, 106, 0.45); }
+.paragon-skill-total.is-state-mixed { color: #f3d796; border-color: rgba(243, 215, 150, 0.55); }
 
 .paragon-skill-total:hover {
   border-color: var(--pg-accent);

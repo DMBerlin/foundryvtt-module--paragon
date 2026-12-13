@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildAbilityBreakdown,
   buildDefenseBreakdown,
+  buildSkillBreakdown,
   buildSpellDCBreakdown,
   evaluateDeterministicFormula,
   resolveStatBreakdown,
@@ -24,6 +25,11 @@ function makeActor({
   sourceDefesa = null,
   atributos = {},
   sourceAtributos = null,
+  pericias = {},
+  sourcePericias = null,
+  modificadores = {},
+  tracos = {},
+  treino = 2,
   nivel = 6,
   conjuracao = "int",
   cd = 13,
@@ -54,6 +60,7 @@ function makeActor({
     base: fullDef.base,
     atributo: fullDef.atributo,
     outros: fullDef.outros,
+    pda: fullDef.pda,
     ...(sourceDefesa ?? {}),
   };
   const itemTypes = {
@@ -65,10 +72,14 @@ function makeActor({
       attributes: {
         defesa: fullDef,
         nivel: { value: nivel },
+        treino,
         conjuracao,
         cd,
       },
       atributos: fullAttrs,
+      pericias,
+      modificadores,
+      tracos,
     },
     _source: {
       system: {
@@ -76,6 +87,7 @@ function makeActor({
           defesa: srcDef,
         },
         ...(sourceAtributos ? { atributos: sourceAtributos } : {}),
+        ...(sourcePericias ? { pericias: sourcePericias } : {}),
       },
     },
     items,
@@ -3714,4 +3726,2123 @@ test("Ability Tooltip HTML: renders signed totalText, ability icon, and PinHintR
     else globalThis.game = prevGame;
   }
 });
+
+test("Skill: base formula (half-level, ability, training, manual outros) + dynamic resolveStatBreakdown", () => {
+  const actor = makeActor({
+    nivel: 8,
+    treino: 4,
+    atributos: { con: { base: 3, racial: 0, bonus: 0, value: 3 } },
+    pericias: {
+      fort: { label: "Fortitude", atributo: "con", treinado: true, outros: 2, bonus: [], condi: 0, value: 13 },
+    },
+    sourcePericias: {
+      fort: { outros: 2 },
+    },
+  });
+  const bd = resolveStatBreakdown("skill:fort", actor, { localize: identityLocalize });
+  assert.ok(bd);
+  assert.equal(bd.key, "skill:fort");
+  assert.equal(bd.title, "Fortitude");
+  assert.equal(bd.total, 13);
+  assert.equal(bd.totalText, "+13");
+  assert.equal(bd.state, "neutral");
+  assert.equal(bd.pinHintKey, "PARAGON.Breakdown.PinHintRoll");
+  assert.equal(bd.groups.find((g) => g.id === "unattributed"), undefined);
+  const perm = bd.groups.find((g) => g.id === "permanent").entries;
+  assert.equal(perm.find((e) => e.label === "PARAGON.Breakdown.HalfLevel").numeric, 4);
+  assert.equal(perm.find((e) => e.label === "PARAGON.Breakdown.Ability (CON)").numeric, 3);
+  assert.equal(perm.find((e) => e.label === "PARAGON.Breakdown.Training").numeric, 4);
+  assert.equal(perm.find((e) => e.label === "PARAGON.Breakdown.ManualOther").numeric, 2);
+  // "ofic" placeholder returns null
+  assert.equal(buildSkillBreakdown(actor, "ofic", { localize: identityLocalize }), null);
+});
+
+test("Skill: PDA decomposition (PenaltyField -Math.abs semantics + armor/shield) and size modifier on Furtividade", () => {
+  const actor = makeActor({
+    nivel: 6,
+    treino: 2,
+    tracos: { tamanho: "peq" },
+    atributos: { des: { base: 4, racial: 0, bonus: 0, value: 4 } },
+    // PenaltyField casts add "3" to -Math.abs(3) = -3, plus armor (-5) and shield (-1) -> total pda = -9
+    defesa: { pda: -9 },
+    sourceDefesa: { pda: 0 },
+    items: [
+      { id: "a1", name: "Armadura Completa", type: "equipamento", system: { tipo: "pesada", equipado: true, armadura: { value: 10, penalidade: -5, maxAtr: 0 } } },
+      { id: "s1", name: "Escudo Leve", type: "equipamento", system: { tipo: "escudo", equipado: true, armadura: { value: 1, penalidade: -1 } } },
+    ],
+    appliedEffects: [
+      { name: "Peso Extra", isTemporary: true, system: { changes: [{ key: "system.attributes.defesa.pda", type: "add", value: "3", phase: "initial" }] } },
+    ],
+    pericias: {
+      // half(3) + des(4) + treino(2) + size(+2) + armor(-5) + shield(-1) + Peso Extra(-3) = 2
+      furt: { label: "Furtividade", atributo: "des", treinado: true, pda: true, size: true, outros: 0, bonus: [], condi: 0, value: 2 },
+    },
+    sourcePericias: { furt: { outros: 0 } },
+  });
+  const bd = buildSkillBreakdown(actor, "furt", { localize: identityLocalize });
+  assert.equal(bd.total, 2);
+  assert.equal(bd.state, "debuffed");
+  assert.equal(bd.groups.find((g) => g.id === "unattributed"), undefined);
+  const perm = bd.groups.find((g) => g.id === "permanent").entries;
+  assert.equal(perm.find((e) => e.label === "PARAGON.Breakdown.Size").numeric, 2);
+  assert.equal(perm.find((e) => e.label === "Armadura Completa").numeric, -5);
+  assert.equal(perm.find((e) => e.label === "Escudo Leve").numeric, -1);
+  const eff = bd.groups.find((g) => g.id === "effects").entries;
+  assert.equal(eff.find((e) => e.label === "Peso Extra").numeric, -3);
+});
+
+test("Skill: global modifiers routing (geral, resistencia vs semataque vs ataque, atr.<key>) + wildcards + phase separation", () => {
+  const actor = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: {
+      con: { base: 2, racial: 0, bonus: 1, value: 5 }, // +1 initial temp, +2 final temp (ignored by prepareSkill!)
+      for: { base: 3, racial: 0, bonus: 0, value: 3 },
+      des: { base: 2, racial: 0, bonus: 0, value: 2 },
+    },
+    modificadores: {
+      pericias: {
+        geral: ["+1"],
+        resistencia: ["+2"],
+        ataque: ["+3"],
+        semataque: ["-2"],
+        atr: { con: ["+1"] },
+      },
+    },
+    appliedEffects: [
+      { name: "Físico Inicial", isTemporary: true, system: { changes: [{ key: "system.atributos.con.bonus", type: "add", value: "1", phase: "initial" }] } },
+      { name: "CON Final Ignorado", isTemporary: true, system: { changes: [{ key: "system.atributos.con.value", type: "add", value: "2", phase: "final" }] } },
+      { name: "Bênção Geral", isTemporary: true, system: { changes: [{ key: "system.modificadores.pericias.geral", type: "add", value: "+1", phase: "initial" }] } },
+      { name: "Aura de Paladino", isTemporary: false, system: { changes: [{ key: "system.modificadores.pericias.resistencia", type: "add", value: "+2", phase: "initial" }] } },
+      { name: "Foco em Ataque", isTemporary: false, system: { changes: [{ key: "system.modificadores.pericias.ataque", type: "add", value: "+3", phase: "initial" }] } },
+      { name: "Fadiga Social", isTemporary: true, system: { changes: [{ key: "system.modificadores.pericias.semataque", type: "add", value: "-2", phase: "initial" }] } },
+      { name: "Vigor CON", isTemporary: false, system: { changes: [{ key: "system.modificadores.pericias.atr.con", type: "add", value: "+1", phase: "initial" }] } },
+      { name: "Abalado", isTemporary: true, statuses: new Set(["abalado"]), system: { changes: [{ key: "system.pericias.*.condi", type: "add", value: "-2", phase: "initial" }] } },
+      { name: "Ajuste Final", isTemporary: true, system: { changes: [{ key: "system.pericias.fort.value", type: "add", value: "1", phase: "final" }] } },
+    ],
+    pericias: {
+      // fort: half(2) + preFinalCon(3) + treino(2) + geral(1) + res(2) + atr.con(1) + condi(-2) + final(+1) = 10 (NO semataque!)
+      fort: { label: "Fortitude", atributo: "con", treinado: true, outros: 0, bonus: [], condi: -2, value: 10 },
+      // luta: half(2) + for(3) + treino(2) + geral(1) + ataque(3) + condi(-2) = 9
+      luta: { label: "Luta", atributo: "for", treinado: true, outros: 0, bonus: [], condi: -2, value: 9 },
+      // acro: half(2) + des(2) + geral(1) + semataque(-2) + condi(-2) = 1
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: -2, value: 1 },
+    },
+    sourcePericias: {
+      fort: { outros: 0 },
+      luta: { outros: 0 },
+      acro: { outros: 0 },
+    },
+  });
+
+  const fort = buildSkillBreakdown(actor, "fort", { localize: identityLocalize });
+  assert.equal(fort.groups.find((g) => g.id === "unattributed"), undefined);
+  assert.equal(fort.state, "mixed"); // +1 CON temp, +1 geral temp, +1 final temp vs -2 Abalado temp
+  const fortEff = fort.groups.find((g) => g.id === "effects").entries;
+  assert.ok(fortEff.some((e) => e.label === "Aura de Paladino" && e.numeric === 2));
+  assert.ok(fortEff.some((e) => e.label === "Vigor CON" && e.numeric === 1));
+  assert.ok(fortEff.some((e) => e.label === "Abalado" && e.numeric === -2 && e.isCondition));
+  assert.ok(fortEff.some((e) => e.label === "Ajuste Final" && e.numeric === 1));
+  assert.equal(fortEff.some((e) => e.label === "Fadiga Social"), false);
+
+  const luta = buildSkillBreakdown(actor, "luta", { localize: identityLocalize });
+  assert.equal(luta.groups.find((g) => g.id === "unattributed"), undefined);
+  assert.ok(luta.groups.find((g) => g.id === "effects").entries.some((e) => e.label === "Foco em Ataque" && e.numeric === 3));
+
+  const acro = buildSkillBreakdown(actor, "acro", { localize: identityLocalize });
+  assert.equal(acro.groups.find((g) => g.id === "unattributed"), undefined);
+  assert.equal(acro.state, "mixed"); // +1 geral temp vs -2 semataque temp, -2 Abalado temp
+  assert.ok(acro.groups.find((g) => g.id === "effects").entries.some((e) => e.label === "Fadiga Social" && e.numeric === -2));
+});
+
+test("Skill Tooltip HTML: renders dice-d20 icon, signed total, PinHintRoll, and custom Ofício key", () => {
+  const prevFoundry = globalThis.foundry;
+  const prevGame = globalThis.game;
+  globalThis.foundry = { utils: { escapeHTML: (s) => String(s ?? "") } };
+  globalThis.game = { i18n: { localize: identityLocalize } };
+  try {
+    const actor = makeActor({
+      nivel: 6,
+      treino: 2,
+      atributos: { int: { base: 3, racial: 0, bonus: 0, value: 3 } },
+      pericias: {
+        ofi1: { label: "Ofício (Ferreiro)", atributo: "int", treinado: true, st: true, outros: 0, bonus: [], condi: 0, value: 8 },
+      },
+      sourcePericias: { ofi1: { outros: 0 } },
+    });
+    const bd = resolveStatBreakdown("skill:ofi1", actor, { localize: identityLocalize });
+    const html = buildStatBreakdownTooltipHTML(bd, { sheetId: "s1", actorUuid: "Actor.1" });
+    assert.ok(html.includes("fa-solid fa-dice-d20"));
+    assert.ok(html.includes("Ofício (Ferreiro)"));
+    assert.ok(html.includes(">+8<"));
+    assert.ok(html.includes("PARAGON.Breakdown.PinHintRoll"));
+  } finally {
+    if (prevFoundry === undefined) delete globalThis.foundry;
+    else globalThis.foundry = prevFoundry;
+    if (prevGame === undefined) delete globalThis.game;
+    else globalThis.game = prevGame;
+  }
+});
+
+test("Skill: R1 parity (save fallback to semataque, final override reconciliation, opposing indirect ability mixed, fractions, 1d4 guard, and _renderCache single-pass)", () => {
+  // 1. Resistance skill falls through to semataque when resistencia pool is empty
+  const actorFallback = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    modificadores: { pericias: { resistencia: [], semataque: ["-2"] } },
+    appliedEffects: [
+      { name: "Exaustão", isTemporary: true, system: { changes: [{ key: "system.modificadores.pericias.semataque", type: "add", value: "-2", phase: "initial" }] } },
+    ],
+    pericias: {
+      fort: { label: "Fortitude", atributo: "con", treinado: true, outros: 0, bonus: [], condi: 0, value: 4 },
+    },
+    sourcePericias: { fort: { outros: 0 } },
+  });
+  const resFallback = buildSkillBreakdown(actorFallback, "fort", { localize: identityLocalize });
+  assert.equal(resFallback.state, "debuffed");
+  assert.equal(resFallback.groups.find((g) => g.id === "unattributed"), undefined);
+  assert.ok(resFallback.groups.find((g) => g.id === "effects").entries.some((e) => e.label === "Exaustão" && e.numeric === -2));
+
+  // 2. Final-phase override on skill.value supersedes pre-final temp buffs (perm override -> neutral; temp override -> buffed)
+  const actorPermOvr = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Buff Inicial", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.outros", type: "add", value: "2", phase: "initial" }] } },
+      { name: "Fixo 12", isTemporary: false, system: { changes: [{ key: "system.pericias.acro.value", type: "override", value: "12", phase: "final" }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: true, outros: 2, bonus: [], condi: 0, value: 12 },
+    },
+    sourcePericias: { acro: { outros: 0 } },
+  });
+  const resPermOvr = buildSkillBreakdown(actorPermOvr, "acro", { localize: identityLocalize });
+  assert.equal(resPermOvr.state, "neutral");
+  assert.equal(resPermOvr.groups.find((g) => g.id === "unattributed"), undefined);
+
+  const actorTempOvr = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Forma Perfeita", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.value", type: "override", value: "20", phase: "final" }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: true, outros: 0, bonus: [], condi: 0, value: 20 },
+    },
+    sourcePericias: { acro: { outros: 0 } },
+  });
+  const resTempOvr = buildSkillBreakdown(actorTempOvr, "acro", { localize: identityLocalize });
+  assert.equal(resTempOvr.state, "buffed");
+  assert.equal(resTempOvr.groups.find((g) => g.id === "unattributed"), undefined);
+
+  // 3. Opposing temporary effects on key ability (+2 / -2) preserve "mixed" state on skill, and initial .value is preserved behind final override
+  const actorMixedAttr = makeActor({
+    nivel: 4,
+    treino: 0,
+    sourceAtributos: { con: { base: 2, racial: 0, bonus: 0 } },
+    atributos: { con: { base: 2, racial: 0, bonus: 0, value: 9 } },
+    appliedEffects: [
+      { name: "CON +2", isTemporary: true, system: { changes: [{ key: "system.atributos.con.bonus", type: "add", value: "2", phase: "initial" }] } },
+      { name: "CON -2", isTemporary: true, system: { changes: [{ key: "system.atributos.con.bonus", type: "add", value: "-2", phase: "initial" }] } },
+      { name: "CON InitVal +3", isTemporary: false, system: { changes: [{ key: "system.atributos.con.value", type: "add", value: "3", phase: "initial" }] } },
+      { name: "CON FinalOvr 9", isTemporary: false, system: { changes: [{ key: "system.atributos.con.value", type: "override", value: "9", phase: "final" }] } },
+    ],
+    pericias: {
+      // half(2) + preFinalCon(2 + 3 + 2 - 2 = 5) = 7
+      fort: { label: "Fortitude", atributo: "con", treinado: false, outros: 0, bonus: [], condi: 0, value: 7 },
+    },
+    sourcePericias: { fort: { outros: 0 } },
+  });
+  const resMixedAttr = buildSkillBreakdown(actorMixedAttr, "fort", { localize: identityLocalize });
+  assert.equal(resMixedAttr.state, "mixed");
+  assert.equal(resMixedAttr.groups.find((g) => g.id === "unattributed"), undefined);
+
+  // 4. Fractional +0.5 + +0.5 bonuses combine to +1 before truncation -> buffed with 0 unattributed
+  const actorFrac = makeActor({
+    nivel: 4,
+    treino: 0,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Meio A", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.bonus", type: "add", value: "0.5", phase: "initial" }] } },
+      { name: "Meio B", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.bonus", type: "add", value: "0.5", phase: "initial" }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: ["0.5", "0.5"], condi: 0, value: 5 },
+    },
+    sourcePericias: { acro: { outros: 0 } },
+  });
+  const resFrac = buildSkillBreakdown(actorFrac, "acro", { localize: identityLocalize });
+  assert.equal(resFrac.state, "buffed");
+  assert.equal(resFrac.groups.find((g) => g.id === "unattributed"), undefined);
+
+  // 5. Unresolved dice term `1d4` suppresses confident pip -> neutral
+  const actorDice = makeActor({
+    nivel: 4,
+    treino: 0,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Temp +2", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.outros", type: "add", value: "2", phase: "initial" }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 2, bonus: ["1d4"], condi: 0, value: 1 },
+    },
+    sourcePericias: { acro: { outros: 0 } },
+  });
+  assert.equal(buildSkillBreakdown(actorDice, "acro", { localize: identityLocalize }).state, "neutral");
+
+  // 6. _renderCache evaluates shouldApplyChange only once across multiple skills and memoizes repeated skill calls
+  let eligibilityCalls = 0;
+  const actorCache = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { con: { base: 2, racial: 0, bonus: 0, value: 2 }, des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      {
+        name: "Wildcard",
+        isTemporary: true,
+        shouldApplyChange: () => {
+          eligibilityCalls++;
+          return true;
+        },
+        system: { changes: [{ key: "system.pericias.*.condi", type: "add", value: "-2", phase: "initial" }] },
+      },
+    ],
+    pericias: {
+      fort: { label: "Fortitude", atributo: "con", treinado: true, outros: 0, bonus: [], condi: -2, value: 4 },
+      refl: { label: "Reflexos", atributo: "des", treinado: true, outros: 0, bonus: [], condi: -2, value: 4 },
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: -2, value: 2 },
+    },
+    sourcePericias: { fort: { outros: 0 }, refl: { outros: 0 }, acro: { outros: 0 } },
+  });
+  const sharedCache = {};
+  const f1 = buildSkillBreakdown(actorCache, "fort", { localize: identityLocalize, _renderCache: sharedCache });
+  const f2 = buildSkillBreakdown(actorCache, "fort", { localize: identityLocalize, _renderCache: sharedCache });
+  buildSkillBreakdown(actorCache, "refl", { localize: identityLocalize, _renderCache: sharedCache });
+  buildSkillBreakdown(actorCache, "acro", { localize: identityLocalize, _renderCache: sharedCache });
+  assert.strictEqual(f1, f2);
+  assert.equal(eligibilityCalls, 1);
+});
+
+test("Skill: R2 parity (temp ability override delta, displaced semataque routing, final condi override, temp training, phase-accurate eligibility & replacementData, final fractional buff, cached isSuppressed)", () => {
+  // 1. Temporary override lowering FOR 5 -> 2 must classify Luta as debuffed (not buffed)
+  const actorAttrOvr = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { for: { base: 5, racial: 0, bonus: 0, value: 2 } },
+    sourceAtributos: { for: { base: 5, racial: 0, bonus: 0 } },
+    appliedEffects: [
+      {
+        name: "Fraqueza",
+        isTemporary: true,
+        system: { changes: [{ key: "system.atributos.for.value", type: "override", value: "2", phase: "initial" }] },
+      },
+    ],
+    pericias: {
+      luta: { label: "Luta", atributo: "for", treinado: true, outros: 0, bonus: [], condi: 0, value: 6 },
+    },
+    sourcePericias: { luta: { outros: 0, treinado: true } },
+  });
+  const lutaBd = buildSkillBreakdown(actorAttrOvr, "luta", { localize: identityLocalize });
+  assert.strictEqual(lutaBd.state, "debuffed");
+  assert.ok(lutaBd.groups[0].entries[1].detail.includes("Fraqueza (="));
+
+  // 2. Temporary resistencia +1 displacing permanent semataque +5 lowers Fortitude by 4 -> debuffed
+  const actorDisplace = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    modificadores: { pericias: { geral: [], resistencia: ["1"], semataque: ["5"], ataque: [], atr: {} } },
+    appliedEffects: [
+      {
+        name: "Aura Temporária",
+        isTemporary: true,
+        system: { changes: [{ key: "system.modificadores.pericias.resistencia", type: "add", value: "1", phase: "initial" }] },
+      },
+      {
+        name: "Bônus Permanente",
+        isTemporary: false,
+        system: { changes: [{ key: "system.modificadores.pericias.semataque", type: "add", value: "5", phase: "initial" }] },
+      },
+    ],
+    pericias: {
+      fort: { label: "Fortitude", atributo: "con", treinado: true, outros: 0, bonus: [], condi: 0, value: 7 },
+    },
+    sourcePericias: { fort: { outros: 0, treinado: true } },
+  });
+  const fortDisplaced = buildSkillBreakdown(actorDisplace, "fort", { localize: identityLocalize });
+  assert.strictEqual(fortDisplaced.state, "debuffed");
+
+  // 3. Final-phase non-additive .condi override does not leak into pre-final breakdown
+  const actorFinalCondi = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      {
+        name: "Condição Final",
+        isTemporary: true,
+        system: { changes: [{ key: "system.pericias.fort.condi", type: "override", value: "-2", phase: "final" }] },
+      },
+    ],
+    pericias: {
+      fort: { label: "Fortitude", atributo: "con", treinado: true, outros: 0, bonus: [], condi: -2, value: 6 },
+    },
+    sourcePericias: { fort: { outros: 0, treinado: true, condi: 0 } },
+  });
+  const fortFinalCondi = buildSkillBreakdown(actorFinalCondi, "fort", { localize: identityLocalize });
+  assert.strictEqual(fortFinalCondi.state, "neutral");
+  assert.strictEqual(fortFinalCondi.groups.find((g) => g.id === "unattributed"), undefined);
+
+  // 4. Temporary initial-phase .treinado override attributes training to the effect -> buffed
+  const actorTempTrain = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      {
+        name: "Memória Emprestada",
+        isTemporary: true,
+        system: { changes: [{ key: "system.pericias.acro.treinado", type: "override", value: "true", phase: "initial" }] },
+      },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: true, outros: 0, bonus: [], condi: 0, value: 6 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: false } },
+  });
+  const acroTrain = buildSkillBreakdown(actorTempTrain, "acro", { localize: identityLocalize });
+  assert.strictEqual(acroTrain.state, "buffed");
+  assert.ok(acroTrain.groups.find((g) => g.id === "effects")?.entries.some((e) => e.label === "Memória Emprestada" && e.numeric === 2));
+
+  // 5. Phase-accurate final eligibility under _renderCache + getReplacementData(data) + final fractional +0.5 buff
+  let suppressedReads = 0;
+  const eligEffect = {
+    name: "Foco Final",
+    isTemporary: true,
+    get isSuppressed() {
+      suppressedReads++;
+      return false;
+    },
+    getReplacementData: (data) => ({ half: data?.meionivel ?? 0 }),
+    shouldApplyChange: (_ch, { phase, replacementData }) => phase !== "final" || (replacementData?.des ?? 0) >= 4,
+    system: {
+      changes: [
+        { key: "system.pericias.acro.value", type: "add", value: "0.5", phase: "final" },
+      ],
+    },
+  };
+  const actorPhaseElig = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { des: { base: 2, racial: 0, bonus: 2, value: 4 } },
+    sourceAtributos: { des: { base: 2, racial: 0, bonus: 0 } },
+    appliedEffects: [
+      {
+        name: "Bônus DES",
+        isTemporary: false,
+        system: { changes: [{ key: "system.atributos.des.bonus", type: "add", value: "2", phase: "initial" }] },
+      },
+      eligEffect,
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0.75, bonus: [], condi: 0, value: 6.5 },
+      furt: { label: "Furtividade", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 6 },
+    },
+    sourcePericias: { acro: { outros: 0.75, treinado: false }, furt: { outros: 0, treinado: false } },
+  });
+  const cache = {};
+  const acroPhase = buildSkillBreakdown(actorPhaseElig, "acro", { localize: identityLocalize, _renderCache: cache });
+  buildSkillBreakdown(actorPhaseElig, "furt", { localize: identityLocalize, _renderCache: cache });
+  assert.strictEqual(acroPhase.state, "buffed");
+  assert.strictEqual(acroPhase.groups.find((g) => g.id === "unattributed"), undefined);
+  assert.strictEqual(suppressedReads, 1);
+});
+
+test("Skill: R3 parity (initial probeRollData for outros, permanent final multiply erasing temp, cross-ability upstream temp, training no-op & removal, zero-valued resistencia displacement, explicit effects cache)", () => {
+  // 1. Initial-phase .outros += @for reads probeRollData (base+racial = -1), NOT post-bonus (+2)
+  const actorInitFormula = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { for: { base: -1, racial: 0, bonus: 3, value: 2 } },
+    sourceAtributos: { for: { base: -1, racial: 0, bonus: 0 } },
+    appliedEffects: [
+      {
+        name: "Força Permanente",
+        isTemporary: false,
+        system: { changes: [{ key: "system.atributos.for.bonus", type: "add", value: "3", phase: "initial" }] },
+      },
+      {
+        name: "Instinto",
+        isTemporary: true,
+        system: { changes: [{ key: "system.pericias.luta.outros", type: "add", value: "@for", phase: "initial" }] },
+      },
+    ],
+    pericias: {
+      luta: { label: "Luta", atributo: "for", treinado: true, outros: -1, bonus: [], condi: 0, value: 5 },
+    },
+    sourcePericias: { luta: { outros: 0, treinado: true } },
+  });
+  const initBd = buildSkillBreakdown(actorInitFormula, "luta", { localize: identityLocalize });
+  assert.strictEqual(initBd.state, "debuffed");
+  assert.strictEqual(initBd.groups.find((g) => g.id === "unattributed"), undefined);
+  assert.ok(initBd.groups.find((g) => g.id === "effects")?.entries.some((e) => e.label === "Instinto" && e.numeric === -1));
+
+  // 2. Permanent final .value multiply 0 erases earlier temporary +2 -> neutral
+  const actorMul0 = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      {
+        name: "Foco Temp",
+        isTemporary: true,
+        system: { changes: [{ key: "system.pericias.acro.outros", type: "add", value: "2", phase: "initial" }] },
+      },
+      {
+        name: "Nulificador",
+        isTemporary: false,
+        system: { changes: [{ key: "system.pericias.acro.value", type: "multiply", value: "0", phase: "final" }] },
+      },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 2, bonus: [], condi: 0, value: 0 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: false } },
+  });
+  const mul0Bd = buildSkillBreakdown(actorMul0, "acro", { localize: identityLocalize });
+  assert.strictEqual(mul0Bd.state, "neutral");
+
+  // 3. Cross-ability upstream temp DES +2 consumed by permanent FOR bonus -> Luta is buffed
+  const actorCrossAtr = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: {
+      des: { base: 1, racial: 0, bonus: 2, value: 3 },
+      for: { base: 2, racial: 0, bonus: 2, value: 4 },
+    },
+    sourceAtributos: {
+      des: { base: 1, racial: 0, bonus: 0 },
+      for: { base: 2, racial: 0, bonus: 0 },
+    },
+    appliedEffects: [
+      {
+        name: "Agilidade Temp",
+        isTemporary: true,
+        system: { changes: [{ key: "system.atributos.des.bonus", type: "add", value: "2", phase: "initial", priority: 10 }] },
+      },
+      {
+        name: "Conversão",
+        isTemporary: false,
+        system: { changes: [{ key: "system.atributos.for.bonus", type: "add", value: "@atributos.des.bonus", phase: "initial", priority: 20 }] },
+      },
+    ],
+    pericias: {
+      luta: { label: "Luta", atributo: "for", treinado: true, outros: 0, bonus: [], condi: 0, value: 8 },
+    },
+    sourcePericias: { luta: { outros: 0, treinado: true } },
+  });
+  const crossBd = buildSkillBreakdown(actorCrossAtr, "luta", { localize: identityLocalize });
+  assert.strictEqual(crossBd.state, "buffed");
+
+  // 4. Training: permanent grant + redundant temp no-op stays neutral; temp removal -> debuffed
+  const actorTrainNoop = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      {
+        name: "Treino Perm",
+        isTemporary: false,
+        system: { changes: [{ key: "system.pericias.acro.treinado", type: "override", value: "1", phase: "initial", priority: 10 }] },
+      },
+      {
+        name: "Treino Temp Redundante",
+        isTemporary: true,
+        system: { changes: [{ key: "system.pericias.acro.treinado", type: "override", value: "1", phase: "initial", priority: 20 }] },
+      },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: true, outros: 0, bonus: [], condi: 0, value: 6 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: false } },
+  });
+  assert.strictEqual(buildSkillBreakdown(actorTrainNoop, "acro", { localize: identityLocalize }).state, "neutral");
+
+  const actorTrainLost = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      {
+        name: "Amnésia",
+        isTemporary: true,
+        system: { changes: [{ key: "system.pericias.acro.treinado", type: "override", value: "0", phase: "initial" }] },
+      },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 4 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: true } },
+  });
+  const lostBd = buildSkillBreakdown(actorTrainLost, "acro", { localize: identityLocalize });
+  assert.strictEqual(lostBd.state, "debuffed");
+  assert.strictEqual(lostBd.groups.find((g) => g.id === "unattributed"), undefined);
+
+  // 5. Zero-valued temporary resistencia "0" displacing permanent semataque "5" -> debuffed
+  const actorZeroRes = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    modificadores: { pericias: { geral: [], resistencia: ["0"], semataque: ["5"], ataque: [], atr: {} } },
+    appliedEffects: [
+      {
+        name: "Selo Zero",
+        isTemporary: true,
+        system: { changes: [{ key: "system.modificadores.pericias.resistencia", type: "add", value: "0", phase: "initial" }] },
+      },
+      {
+        name: "Sem Ataque Perm",
+        isTemporary: false,
+        system: { changes: [{ key: "system.modificadores.pericias.semataque", type: "add", value: "5", phase: "initial" }] },
+      },
+    ],
+    pericias: {
+      fort: { label: "Fortitude", atributo: "con", treinado: true, outros: 0, bonus: [], condi: 0, value: 6 },
+    },
+    sourcePericias: { fort: { outros: 0, treinado: true } },
+  });
+  assert.strictEqual(buildSkillBreakdown(actorZeroRes, "fort", { localize: identityLocalize }).state, "debuffed");
+
+  // 6. Explicit options.effects array is cached in _renderCache (1 isSuppressed read across multiple skills)
+  let explicitSuppressedReads = 0;
+  const explicitEffects = [
+    {
+      name: "Shared Effect",
+      isTemporary: false,
+      get isSuppressed() {
+        explicitSuppressedReads++;
+        return false;
+      },
+      system: { changes: [{ key: "system.pericias.fort.outros", type: "add", value: "1", phase: "initial" }] },
+    },
+  ];
+  const actorExplicit = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { con: { base: 2, racial: 0, bonus: 0, value: 2 }, des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    pericias: {
+      fort: { label: "Fortitude", atributo: "con", treinado: true, outros: 1, bonus: [], condi: 0, value: 7 },
+      refl: { label: "Reflexos", atributo: "des", treinado: true, outros: 0, bonus: [], condi: 0, value: 6 },
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 4 },
+    },
+    sourcePericias: { fort: { outros: 0, treinado: true }, refl: { outros: 0, treinado: true }, acro: { outros: 0, treinado: false } },
+  });
+  const sheetCache = {};
+  buildSkillBreakdown(actorExplicit, "fort", { localize: identityLocalize, effects: explicitEffects, _renderCache: sheetCache });
+  buildSkillBreakdown(actorExplicit, "refl", { localize: identityLocalize, effects: explicitEffects, _renderCache: sheetCache });
+  buildSkillBreakdown(actorExplicit, "acro", { localize: identityLocalize, effects: explicitEffects, _renderCache: sheetCache });
+  assert.strictEqual(explicitSuppressedReads, 1);
+});
+
+test("Skill: R4 parity (min:0 final value, PenaltyField subtract, BooleanField XOR/AND, attributes.treino replay, skill.bonus @path, exact counterfactual states)", () => {
+  // 1. SkillData.value min:0 clamp on final .value change (zero unattributed) + permanent clamp erasing temp
+  const actorMinZero = makeActor({
+    nivel: 2,
+    treino: 2,
+    atributos: { des: { base: 1, racial: 0, bonus: 0, value: 1 } },
+    appliedEffects: [
+      {
+        name: "Exaustão Severa",
+        isTemporary: true,
+        system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "-5", phase: "final" }] },
+      },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 0 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: false } },
+  });
+  const resMinZero = buildSkillBreakdown(actorMinZero, "acro", { localize: identityLocalize });
+  assert.strictEqual(resMinZero.state, "debuffed");
+  assert.strictEqual(resMinZero.groups.find((g) => g.id === "unattributed"), undefined);
+
+  // 2. PenaltyField subtract (-1 - (-3) = +2 -> clean() calls _cast(-Math.abs) -> -2, debuffed)
+  const actorPdaSub = makeActor({
+    nivel: 4,
+    treino: 2,
+    pda: -2,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      {
+        name: "Sobrecarga de Armadura",
+        isTemporary: true,
+        system: {
+          changes: [
+            { key: "system.attributes.defesa.pda", type: "subtract", value: "3", phase: "initial" },
+          ],
+        },
+      },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, pda: true, outros: 0, bonus: [], condi: 0, value: 2 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: false } },
+  });
+  actorPdaSub._source.system.attributes = { defesa: { pda: -1 } };
+  const resPdaSub = buildSkillBreakdown(actorPdaSub, "acro", { localize: identityLocalize });
+  assert.strictEqual(resPdaSub.state, "debuffed");
+  assert.strictEqual(resPdaSub.groups.find((g) => g.id === "unattributed"), undefined);
+
+  // 3. BooleanField subtract (XOR: true XOR true -> false) and multiply (AND: true && false -> false)
+  const actorBoolXor = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      {
+        name: "Amnésia",
+        isTemporary: true,
+        system: { changes: [{ key: "system.pericias.fort.treinado", type: "subtract", value: "true", phase: "initial" }] },
+      },
+    ],
+    pericias: {
+      fort: { label: "Fortitude", atributo: "con", treinado: false, outros: 0, bonus: [], condi: 0, value: 4 },
+    },
+    sourcePericias: { fort: { outros: 0, treinado: true } },
+  });
+  const resBoolXor = buildSkillBreakdown(actorBoolXor, "fort", { localize: identityLocalize });
+  assert.strictEqual(resBoolXor.state, "debuffed");
+  assert.strictEqual(resBoolXor.groups.find((g) => g.id === "unattributed"), undefined);
+
+  // 4. Initial-phase temp attributes.treino (+2 -> buffed & attributed) + final override on attributes.treino ignored
+  const actorTreino = makeActor({
+    nivel: 4,
+    treino: 99,
+    atributos: { con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      {
+        name: "Foco Temporário",
+        isTemporary: true,
+        system: { changes: [{ key: "system.attributes.treino", type: "add", value: "2", phase: "initial" }] },
+      },
+      {
+        name: "Override Tardio",
+        isTemporary: false,
+        system: { changes: [{ key: "system.attributes.treino", type: "override", value: "99", phase: "final" }] },
+      },
+    ],
+    pericias: {
+      fort: { label: "Fortitude", atributo: "con", treinado: true, outros: 0, bonus: [], condi: 0, value: 8 },
+    },
+    sourcePericias: { fort: { outros: 0, treinado: true } },
+  });
+  const resTreino = buildSkillBreakdown(actorTreino, "fort", { localize: identityLocalize });
+  assert.strictEqual(resTreino.state, "buffed");
+  assert.strictEqual(resTreino.groups.find((g) => g.id === "unattributed"), undefined);
+  assert.ok(resTreino.groups.find((g) => g.id === "effects")?.entries.some((e) => e.label === "Foco Temporário" && e.numeric === 2));
+
+  // 5. skill.bonus[] with initial @for substitution + final subtract does not lose attribution
+  const actorBonusAt = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { for: { base: 3, racial: 0, bonus: 0, value: 3 }, des: { base: 1, racial: 0, bonus: 0, value: 1 } },
+    appliedEffects: [
+      {
+        name: "Força Atlética",
+        isTemporary: true,
+        system: { changes: [{ key: "system.pericias.acro.bonus", type: "add", value: "@for", phase: "initial" }] },
+      },
+      {
+        name: "Remoção Final",
+        isTemporary: false,
+        system: { changes: [{ key: "system.pericias.acro.bonus", type: "subtract", value: "3", phase: "final" }] },
+      },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 6 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: false, bonus: [] } },
+  });
+  const resBonusAt = buildSkillBreakdown(actorBonusAt, "acro", { localize: identityLocalize });
+  assert.strictEqual(resBonusAt.state, "buffed");
+  assert.strictEqual(resBonusAt.groups.find((g) => g.id === "unattributed"), undefined);
+  assert.ok(resBonusAt.groups.find((g) => g.id === "effects")?.entries.some((e) => e.label === "Força Atlética" && e.numeric === 3));
+
+  // 6a. Counterfactual: temp outros +3 followed by temp outros = 2 -> buffed (not mixed)
+  const actorOverrideBuff = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      {
+        name: "Bônus +3",
+        isTemporary: true,
+        system: { changes: [{ key: "system.pericias.acro.outros", type: "add", value: "3", phase: "initial", priority: 20 }] },
+      },
+      {
+        name: "Fixa 2",
+        isTemporary: true,
+        system: { changes: [{ key: "system.pericias.acro.outros", type: "override", value: "2", phase: "initial", priority: 50 }] },
+      },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 2, bonus: [], condi: 0, value: 6 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: false } },
+  });
+  assert.strictEqual(buildSkillBreakdown(actorOverrideBuff, "acro", { localize: identityLocalize }).state, "buffed");
+
+  // 6b. Counterfactual: permanent final multiply ×-1 turns temp +2 into net debuff -> debuffed
+  // (using preFinal = -4 -> temp +2 makes -2 -> ×-1 = 2; perm -4 ×-1 = 4 -> 2 < 4 -> debuffed, both >= 0)
+  const actorSignFlip = makeActor({
+    nivel: 0,
+    treino: 0,
+    atributos: { des: { base: -4, racial: 0, bonus: 0, value: -4 } },
+    appliedEffects: [
+      {
+        name: "Bônus Invertido",
+        isTemporary: true,
+        system: { changes: [{ key: "system.pericias.acro.outros", type: "add", value: "2", phase: "initial" }] },
+      },
+      {
+        name: "Espelho Perm",
+        isTemporary: false,
+        system: { changes: [{ key: "system.pericias.acro.value", type: "multiply", value: "-1", phase: "final" }] },
+      },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 2, bonus: [], condi: 0, value: 2 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: false } },
+  });
+  assert.strictEqual(buildSkillBreakdown(actorSignFlip, "acro", { localize: identityLocalize }).state, "debuffed");
+
+  // 6c. Counterfactual: integer +1 crossing -0.5 -> +0.5 (both Math.trunc === 0) -> neutral
+  const actorZeroCross = makeActor({
+    nivel: 0,
+    treino: 0,
+    atributos: { des: { base: 0, racial: 0, bonus: 0, value: 0 } },
+    appliedEffects: [
+      {
+        name: "Fração Perm",
+        isTemporary: false,
+        system: { changes: [{ key: "system.pericias.acro.outros", type: "add", value: "-0.5", phase: "initial" }] },
+      },
+      {
+        name: "Inteiro +1",
+        isTemporary: true,
+        system: { changes: [{ key: "system.pericias.acro.outros", type: "add", value: "1", phase: "initial" }] },
+      },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0.5, bonus: [], condi: 0, value: 0 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: false } },
+  });
+  assert.strictEqual(buildSkillBreakdown(actorZeroCross, "acro", { localize: identityLocalize }).state, "neutral");
+
+  // 6d. Counterfactual: permanent final upgrade 10 erases earlier final temp +2 -> neutral
+  const actorFinalUpgrade = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      {
+        name: "Bônus Final Temp",
+        isTemporary: true,
+        system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "2", phase: "final", priority: 20 }] },
+      },
+      {
+        name: "Piso Perm 10",
+        isTemporary: false,
+        system: { changes: [{ key: "system.pericias.acro.value", type: "upgrade", value: "10", phase: "final", priority: 40 }] },
+      },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 10 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: false } },
+  });
+  assert.strictEqual(buildSkillBreakdown(actorFinalUpgrade, "acro", { localize: identityLocalize }).state, "neutral");
+});
+
+test("Skill: R5 parity (BooleanField strict string cast, ArrayField native negative ref, final global override, @treino probe isolation, cross-ability formula & pda toggle counterfactuals, redundant opposing groups)", () => {
+  // 1. BooleanField._cast: "1" casts to false in Foundry v14 -> removes training -> debuffed, 0 unattributed
+  const actorBoolStr = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      {
+        name: "Override String 1",
+        isTemporary: true,
+        system: { changes: [{ key: "system.pericias.fort.treinado", type: "override", value: "1", phase: "initial" }] },
+      },
+    ],
+    pericias: {
+      fort: { label: "Fortitude", atributo: "con", treinado: false, outros: 0, bonus: [], condi: 0, value: 4 },
+    },
+    sourcePericias: { fort: { outros: 0, treinado: true } },
+  });
+  const resBoolStr = buildSkillBreakdown(actorBoolStr, "fort", { localize: identityLocalize });
+  assert.strictEqual(resBoolStr.state, "debuffed");
+  assert.strictEqual(resBoolStr.groups.find((g) => g.id === "unattributed"), undefined);
+
+  // 2. ArrayField native string substitution: @for = -2 resolves to "-2" (not "(-2)") so subtract removes "-2"
+  const actorNegSub = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { for: { base: -2, racial: 0, bonus: 0, value: -2 }, des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      {
+        name: "Remove Penalidade",
+        isTemporary: true,
+        system: { changes: [{ key: "system.pericias.acro.bonus", type: "subtract", value: "@for", phase: "initial" }] },
+      },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 4 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: false, bonus: ["-2"] } },
+  });
+  const resNegSub = buildSkillBreakdown(actorNegSub, "acro", { localize: identityLocalize });
+  assert.strictEqual(resNegSub.state, "buffed");
+  assert.strictEqual(resNegSub.groups.find((g) => g.id === "unattributed"), undefined);
+
+  // 3. Final override on global pool semataque does NOT leak into pre-final receipt
+  const actorFinalPool = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    modificadores: { pericias: { geral: [], resistencia: [], semataque: ["9"], ataque: [], atr: {} } },
+    appliedEffects: [
+      {
+        name: "Pool Inicial",
+        isTemporary: false,
+        system: { changes: [{ key: "system.modificadores.pericias.semataque", type: "add", value: "2", phase: "initial" }] },
+      },
+      {
+        name: "Override Final Pool",
+        isTemporary: false,
+        system: { changes: [{ key: "system.modificadores.pericias.semataque", type: "override", value: "9", phase: "final" }] },
+      },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 6 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: false } },
+  });
+  const resFinalPool = buildSkillBreakdown(actorFinalPool, "acro", { localize: identityLocalize });
+  assert.strictEqual(resFinalPool.groups.find((g) => g.id === "unattributed"), undefined);
+  assert.ok(resFinalPool.groups.find((g) => g.id === "effects")?.entries.some((e) => e.label === "Pool Inicial" && e.numeric === 2));
+
+  // 4. Initial outros += @treino uses level-derived 2 even when a final override sets treino = 99
+  const actorTreinoProbe = makeActor({
+    nivel: 4,
+    treino: 99,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      {
+        name: "Bônus por Treino",
+        isTemporary: true,
+        system: { changes: [{ key: "system.pericias.acro.outros", type: "add", value: "@treino", phase: "initial" }] },
+      },
+      {
+        name: "Treino Final 99",
+        isTemporary: false,
+        system: { changes: [{ key: "system.attributes.treino", type: "override", value: "99", phase: "final" }] },
+      },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 2, bonus: [], condi: 0, value: 6 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: false } },
+  });
+  const resTreinoProbe = buildSkillBreakdown(actorTreinoProbe, "acro", { localize: identityLocalize });
+  assert.strictEqual(resTreinoProbe.state, "buffed");
+  assert.strictEqual(resTreinoProbe.groups.find((g) => g.id === "unattributed"), undefined);
+
+  // 5. Cross-ability formula counterfactual: permanent resistencia `@car` + temp +2 CAR -> Fortitude (CON) is buffed
+  const actorCrossCar = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: {
+      con: { base: 1, racial: 0, bonus: 0, value: 1 },
+      car: { base: 2, racial: 0, bonus: 2, value: 4 },
+    },
+    modificadores: { pericias: { geral: [], resistencia: ["@car"], semataque: [], ataque: [], atr: {} } },
+    appliedEffects: [
+      {
+        name: "Aura de Carisma",
+        isTemporary: false,
+        system: { changes: [{ key: "system.modificadores.pericias.resistencia", type: "add", value: "@car", phase: "initial" }] },
+      },
+      {
+        name: "Esplendor da Águia",
+        isTemporary: true,
+        system: { changes: [{ key: "system.atributos.car.bonus", type: "add", value: "2", phase: "initial" }] },
+      },
+    ],
+    pericias: {
+      fort: { label: "Fortitude", atributo: "con", treinado: false, outros: 0, bonus: [], condi: 0, value: 7 },
+    },
+    sourcePericias: { fort: { outros: 0, treinado: false } },
+  });
+  assert.strictEqual(buildSkillBreakdown(actorCrossCar, "fort", { localize: identityLocalize }).state, "buffed");
+
+  // 6. Temporary structural .pda toggle (false -> true with armor penalty -2) -> debuffed
+  const actorPdaToggle = makeActor({
+    nivel: 4,
+    treino: 2,
+    pda: -2,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    items: [
+      { name: "Cota de Malha", type: "equipamento", system: { tipo: "pesada", equipado: true, armadura: { penalidade: -2 } } },
+    ],
+    appliedEffects: [
+      {
+        name: "Desajeitado",
+        isTemporary: true,
+        system: { changes: [{ key: "system.pericias.acro.pda", type: "override", value: "true", phase: "initial" }] },
+      },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, pda: true, outros: 0, bonus: [], condi: 0, value: 2 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: false, pda: false } },
+  });
+  assert.strictEqual(buildSkillBreakdown(actorPdaToggle, "acro", { localize: identityLocalize }).state, "debuffed");
+
+  // 7. Opposing redundant groups (2x temp upgrade +2 on outros + 2x temp downgrade -2 on condi) -> mixed
+  const actorRedundantMixed = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Up A", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.outros", type: "upgrade", value: "2", phase: "initial" }] } },
+      { name: "Up B", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.outros", type: "upgrade", value: "2", phase: "initial" }] } },
+      { name: "Down A", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.condi", type: "downgrade", value: "-2", phase: "initial" }] } },
+      { name: "Down B", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.condi", type: "downgrade", value: "-2", phase: "initial" }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 2, bonus: [], condi: -2, value: 4 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: false, condi: 0 } },
+  });
+  assert.strictEqual(buildSkillBreakdown(actorRedundantMixed, "acro", { localize: identityLocalize }).state, "mixed");
+});
+
+test("Skill: R6 parity (preBonusVal counterfactual, final-only treino isolation, @pericia alias isolation, strict unresolved @ref skip, actor size replay, per-ability redundant groups)", () => {
+  // 1. preBonusVal vs preFinalVal in counterfactual: base DES 2, perm DES +3, temp DES +1, global @des (reads pre-bonus 2) -> buffed (not debuffed)
+  const actorPreBonus = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { des: { base: 2, racial: 0, bonus: 4, value: 6 } },
+    modificadores: { pericias: { geral: ["@des"], resistencia: [], semataque: [], ataque: [], atr: {} } },
+    appliedEffects: [
+      { name: "DES Perm +3", isTemporary: false, system: { changes: [{ key: "system.atributos.des.bonus", type: "add", value: "3", phase: "initial" }] } },
+      { name: "DES Temp +1", isTemporary: true, system: { changes: [{ key: "system.atributos.des.bonus", type: "add", value: "1", phase: "initial" }] } },
+      { name: "Global DES", isTemporary: false, system: { changes: [{ key: "system.modificadores.pericias.geral", type: "add", value: "@des", phase: "initial" }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 10 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: false } },
+  });
+  assert.strictEqual(buildSkillBreakdown(actorPreBonus, "acro", { localize: identityLocalize }).state, "buffed");
+
+  // 2. Final-only treino = 99 does not leak into buildExcludedRollData when excluding a DES buff
+  const actorFinalTreinoDes = makeActor({
+    nivel: 4,
+    treino: 99,
+    atributos: { des: { base: 2, racial: 0, bonus: 1, value: 3 } },
+    appliedEffects: [
+      { name: "DES Temp +1", isTemporary: true, system: { changes: [{ key: "system.atributos.des.bonus", type: "add", value: "1", phase: "initial" }] } },
+      { name: "Treino Final 99", isTemporary: false, system: { changes: [{ key: "system.attributes.treino", type: "override", value: "99", phase: "final" }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: ["@treino"], condi: 0, value: 7 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: false, bonus: ["@treino"] } },
+  });
+  assert.strictEqual(buildSkillBreakdown(actorFinalTreinoDes, "acro", { localize: identityLocalize }).state, "buffed");
+
+  // 3. Final global pool override does not leak via @pericia rollData alias
+  const actorPericiaAlias = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    modificadores: { pericias: { geral: ["9"], resistencia: [], semataque: [], ataque: [], atr: {} } },
+    appliedEffects: [
+      { name: "Pool Init +1", isTemporary: false, system: { changes: [{ key: "system.modificadores.pericias.geral", type: "add", value: "1", phase: "initial" }] } },
+      { name: "Pool Final 9", isTemporary: false, system: { changes: [{ key: "system.modificadores.pericias.geral", type: "override", value: "9", phase: "final" }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: ["@pericia"], condi: 0, value: 6 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: false, bonus: ["@pericia"] } },
+  });
+  actorPericiaAlias.getRollData = () => ({ meionivel: 2, treino: 2, des: 2, tamanho: 0, pericia: 9, atributos: { des: { value: 2 } } });
+  const resAlias = buildSkillBreakdown(actorPericiaAlias, "acro", { localize: identityLocalize });
+  assert.strictEqual(resAlias.groups.find((g) => g.id === "unattributed"), undefined);
+
+  // 4. Unresolved @noSuchField in .treinado is skipped (keeps trained) + strict resolved match on ArrayField subtract
+  const actorUnresolvedBool = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: { con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Bad Ref", isTemporary: true, system: { changes: [{ key: "system.pericias.fort.treinado", type: "override", value: "@noSuchField", phase: "initial" }] } },
+    ],
+    pericias: {
+      fort: { label: "Fortitude", atributo: "con", treinado: true, outros: 0, bonus: [], condi: 0, value: 6 },
+    },
+    sourcePericias: { fort: { outros: 0, treinado: true } },
+  });
+  const resUnresolved = buildSkillBreakdown(actorUnresolvedBool, "fort", { localize: identityLocalize });
+  assert.strictEqual(resUnresolved.state, "neutral");
+  assert.strictEqual(resUnresolved.groups.find((g) => g.id === "unattributed"), undefined);
+
+  // 5. Actor size (system.tracos.tamanho): initial temp med -> peq buffs Furtividade (+2); final med -> peq does not leak
+  const actorSizeInit = makeActor({
+    nivel: 4,
+    treino: 2,
+    tamanho: "peq",
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Encolher", isTemporary: true, system: { changes: [{ key: "system.tracos.tamanho", type: "override", value: "peq", phase: "initial" }] } },
+    ],
+    pericias: {
+      furt: { label: "Furtividade", atributo: "des", treinado: false, size: true, outros: 0, bonus: [], condi: 0, value: 6 },
+    },
+    sourcePericias: { furt: { outros: 0, treinado: false, size: true } },
+  });
+  actorSizeInit._source.system.tracos = { tamanho: "med" };
+  const resSizeInit = buildSkillBreakdown(actorSizeInit, "furt", { localize: identityLocalize });
+  assert.strictEqual(resSizeInit.state, "buffed");
+  assert.strictEqual(resSizeInit.groups.find((g) => g.id === "unattributed"), undefined);
+
+  const actorSizeFinal = makeActor({
+    nivel: 4,
+    treino: 2,
+    tamanho: "peq",
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Encolher Tardio", isTemporary: true, system: { changes: [{ key: "system.tracos.tamanho", type: "override", value: "peq", phase: "final" }] } },
+    ],
+    pericias: {
+      furt: { label: "Furtividade", atributo: "des", treinado: false, size: true, outros: 0, bonus: [], condi: 0, value: 4 },
+    },
+    sourcePericias: { furt: { outros: 0, treinado: false, size: true } },
+  });
+  actorSizeFinal._source.system.tracos = { tamanho: "med" };
+  const resSizeFinal = buildSkillBreakdown(actorSizeFinal, "furt", { localize: identityLocalize });
+  assert.strictEqual(resSizeFinal.state, "neutral");
+  assert.strictEqual(resSizeFinal.groups.find((g) => g.id === "unattributed"), undefined);
+
+  // 6. Per-ability redundant opposing groups: 2x CON +2 upgrade + 2x CAR -2 downgrade feeding @con+@car -> mixed
+  const actorPerAbilMixed = makeActor({
+    nivel: 4,
+    treino: 2,
+    atributos: {
+      des: { base: 2, racial: 0, bonus: 0, value: 2 },
+      con: { base: 0, racial: 0, bonus: 2, value: 2 },
+      car: { base: 0, racial: 0, bonus: -2, value: -2 },
+    },
+    appliedEffects: [
+      { name: "CON Up A", isTemporary: true, system: { changes: [{ key: "system.atributos.con.bonus", type: "upgrade", value: "2", phase: "initial" }] } },
+      { name: "CON Up B", isTemporary: true, system: { changes: [{ key: "system.atributos.con.bonus", type: "upgrade", value: "2", phase: "initial" }] } },
+      { name: "CAR Dn A", isTemporary: true, system: { changes: [{ key: "system.atributos.car.bonus", type: "downgrade", value: "-2", phase: "initial" }] } },
+      { name: "CAR Dn B", isTemporary: true, system: { changes: [{ key: "system.atributos.car.bonus", type: "downgrade", value: "-2", phase: "initial" }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: ["@con + @car"], condi: 0, value: 4 },
+    },
+    sourcePericias: { acro: { outros: 0, treinado: false, bonus: ["@con + @car"] } },
+  });
+  assert.strictEqual(buildSkillBreakdown(actorPerAbilMixed, "acro", { localize: identityLocalize }).state, "mixed");
+});
+
+test("Skill: R7 parity (@pericia counterfactual alias, @tamanho initial isolation, final structural isolation, additive wildcard condi)", () => {
+  // 1. Temp +2 in geral pool + permanent final .value -= @pericia cancel out -> neutral
+  const actorPericiaCancel = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    modificadores: { pericias: { geral: ["2"], resistencia: [], semataque: [], ataque: [], atr: {} } },
+    appliedEffects: [
+      { name: "Inspiração", isTemporary: true, system: { changes: [{ key: "system.modificadores.pericias.geral", type: "add", value: "2", phase: "initial" }] } },
+      { name: "Contrapeso", isTemporary: false, system: { changes: [{ key: "system.pericias.acro.value", type: "subtract", value: "@pericia", phase: "final" }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 4 } },
+    sourcePericias: { acro: { outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, pericia: 2 },
+  });
+  const resCancel = buildSkillBreakdown(actorPericiaCancel, "acro", { localize: identityLocalize });
+  assert.strictEqual(resCancel.state, "neutral");
+
+  // 2. Actor size 'med' (0) + temp initial outros += @tamanho + permanent final tracos.tamanho='peq' (+2)
+  //    In T20, initial outros evaluates @tamanho as 0 (not +2), so no phantom unattributed and state='neutral'
+  const actorSizeLeak = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    tracos: { tamanho: "peq" },
+    appliedEffects: [
+      { name: "Bônus Tamanho", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.outros", type: "add", value: "@tamanho", phase: "initial" }] } },
+      { name: "Encolher Final", isTemporary: false, system: { changes: [{ key: "system.tracos.tamanho", type: "override", value: "peq", phase: "final" }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 4 } },
+    sourcePericias: { acro: { outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, tamanho: 2 },
+  });
+  actorSizeLeak._source.system.tracos = { tamanho: "med" };
+  const allEntries = (b) => b.groups.flatMap((g) => g.entries);
+
+  const resSizeLeak = buildSkillBreakdown(actorSizeLeak, "acro", { localize: identityLocalize });
+  assert.strictEqual(resSizeLeak.state, "neutral");
+  assert.ok(!allEntries(resSizeLeak).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+
+  // 3a. Final-phase .atributo override (des -> for) does not affect prepareSkill -> receipt keeps DES and zero unattributed
+  const actorFinalAttr = makeActor({
+    nivel: 4,
+    atributos: {
+      for: { base: 5, racial: 0, bonus: 0, value: 5 },
+      des: { base: 2, racial: 0, bonus: 0, value: 2 },
+    },
+    appliedEffects: [
+      { name: "Troca Final", isTemporary: false, system: { changes: [{ key: "system.pericias.acro.atributo", type: "override", value: "for", phase: "final" }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "for", treinado: false, outros: 0, bonus: [], condi: 0, value: 4 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: [] } },
+  });
+  const resFinalAttr = buildSkillBreakdown(actorFinalAttr, "acro", { localize: identityLocalize });
+  assert.ok(!allEntries(resFinalAttr).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+  assert.ok(allEntries(resFinalAttr).some((r) => r.label.includes("DES")));
+
+  // 3b. Final-phase tracos.tamanho override on Furtividade + temp initial outros +1 stays buffed (not suppressed to neutral)
+  const actorFinalSizeBuff = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    tracos: { tamanho: "peq" },
+    appliedEffects: [
+      { name: "Encolher Final", isTemporary: false, system: { changes: [{ key: "system.tracos.tamanho", type: "override", value: "peq", phase: "final" }] } },
+      { name: "Passo Leve", isTemporary: true, system: { changes: [{ key: "system.pericias.furt.outros", type: "add", value: "1", phase: "initial" }] } },
+    ],
+    pericias: { furt: { label: "Furtividade", atributo: "des", treinado: false, size: true, outros: 1, bonus: [], condi: 0, value: 5 } },
+    sourcePericias: { furt: { atributo: "des", size: true, outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, tamanho: 2 },
+  });
+  actorFinalSizeBuff._source.system.tracos = { tamanho: "med" };
+  const resFinalSizeBuff = buildSkillBreakdown(actorFinalSizeBuff, "furt", { localize: identityLocalize });
+  assert.strictEqual(resFinalSizeBuff.state, "buffed");
+  assert.ok(!allEntries(resFinalSizeBuff).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+});
+
+test("Skill: R8 parity (shared wildcard condi cache immutability, @pericia/@resistencia in skill.bonus, @tamanho with ability exclusion & non-size formula)", () => {
+  const allEntries = (b) => b.groups.flatMap((g) => g.entries);
+
+  // 1. Shared wildcard condi cache must NOT be mutated by another skill's final .value override (both build orders)
+  const makeSharedActor = () => makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 }, con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Abalado", isTemporary: true, isCondition: true, system: { changes: [{ key: "system.pericias.*.condi", type: "add", value: "-2", phase: "initial" }] } },
+      { name: "Fixo", isTemporary: false, system: { changes: [{ key: "system.pericias.fort.value", type: "override", value: "20", phase: "final" }] } },
+    ],
+    pericias: {
+      fort: { label: "Fortitude", atributo: "con", treinado: false, outros: 0, bonus: [], condi: -2, value: 20 },
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: -2, value: 2 },
+    },
+    sourcePericias: {
+      fort: { atributo: "con", outros: 0, treinado: false, bonus: [], condi: 0 },
+      acro: { atributo: "des", outros: 0, treinado: false, bonus: [], condi: 0 },
+    },
+  });
+
+  // Order A: fort first, then acro
+  const cacheA = {};
+  const actorA = makeSharedActor();
+  buildSkillBreakdown(actorA, "fort", { localize: identityLocalize, _renderCache: cacheA });
+  const acroA = buildSkillBreakdown(actorA, "acro", { localize: identityLocalize, _renderCache: cacheA });
+  assert.strictEqual(acroA.state, "debuffed");
+  assert.ok(!allEntries(acroA).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+  assert.ok(!allEntries(acroA).some((r) => r.label === "Abalado" && r.superseded));
+
+  // Order B: acro first, then fort -> acro cached result remains unmutated
+  const cacheB = {};
+  const actorB = makeSharedActor();
+  const acroB = buildSkillBreakdown(actorB, "acro", { localize: identityLocalize, _renderCache: cacheB });
+  buildSkillBreakdown(actorB, "fort", { localize: identityLocalize, _renderCache: cacheB });
+  assert.ok(!allEntries(acroB).some((r) => r.label === "Abalado" && r.superseded));
+  assert.strictEqual(allEntries(acroB).find((r) => r.label === "Abalado")?.numeric, -2);
+
+  // 2a. Temp geral +2 canceled by skill.bonus[] '-1 * @pericia' -> neutral
+  const actorBonusCancel = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    modificadores: { pericias: { geral: ["2"], resistencia: [], semataque: [], ataque: [], atr: {} } },
+    appliedEffects: [
+      { name: "Inspiração", isTemporary: true, system: { changes: [{ key: "system.modificadores.pericias.geral", type: "add", value: "2", phase: "initial" }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: ["-1 * @pericia"], condi: 0, value: 4 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: ["-1 * @pericia"] } },
+    rollData: { meionivel: 2, des: 2, pericia: 2 },
+  });
+  assert.strictEqual(buildSkillBreakdown(actorBonusCancel, "acro", { localize: identityLocalize }).state, "neutral");
+
+  // 2b. Temp resistencia +2 consumed by non-save acro via final '+@resistencia' -> buffed
+  const actorCrossPool = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    modificadores: { pericias: { geral: [], resistencia: ["2"], semataque: [], ataque: [], atr: {} } },
+    appliedEffects: [
+      { name: "Manto", isTemporary: true, system: { changes: [{ key: "system.modificadores.pericias.resistencia", type: "add", value: "2", phase: "initial" }] } },
+      { name: "Eco", isTemporary: false, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "@resistencia", phase: "final" }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 6 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, resistencia: 2 },
+  });
+  assert.strictEqual(buildSkillBreakdown(actorCrossPool, "acro", { localize: identityLocalize }).state, "buffed");
+
+  // 3a. Temp DES +1 with final-only size override on Furtividade -> buffed (not flipped to debuffed when excluding DES)
+  const actorDesWithFinalSize = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 1, value: 3 } },
+    tracos: { tamanho: "peq" },
+    appliedEffects: [
+      { name: "Agilidade", isTemporary: true, system: { changes: [{ key: "system.atributos.des.bonus", type: "add", value: "1", phase: "initial" }] } },
+      { name: "Encolher Final", isTemporary: false, system: { changes: [{ key: "system.tracos.tamanho", type: "override", value: "peq", phase: "final" }] } },
+    ],
+    pericias: { furt: { label: "Furtividade", atributo: "des", treinado: false, size: true, outros: 0, bonus: [], condi: 0, value: 5 } },
+    sourcePericias: { furt: { atributo: "des", size: true, outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 3, tamanho: 2 },
+  });
+  actorDesWithFinalSize._source.system.tracos = { tamanho: "med" };
+  assert.strictEqual(buildSkillBreakdown(actorDesWithFinalSize, "furt", { localize: identityLocalize }).state, "buffed");
+
+  // 3b. Non-size skill with '@tamanho' bonus + temporary size override to 'peq' (+2) -> buffed
+  const actorTamanhoFormula = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    tracos: { tamanho: "peq" },
+    appliedEffects: [
+      { name: "Reduzir", isTemporary: true, system: { changes: [{ key: "system.tracos.tamanho", type: "override", value: "peq", phase: "initial" }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, size: false, outros: 0, bonus: ["@tamanho"], condi: 0, value: 6 } },
+    sourcePericias: { acro: { atributo: "des", size: false, outros: 0, treinado: false, bonus: ["@tamanho"] } },
+    rollData: { meionivel: 2, des: 2, tamanho: 2 },
+  });
+  actorTamanhoFormula._source.system.tracos = { tamanho: "med" };
+  assert.strictEqual(buildSkillBreakdown(actorTamanhoFormula, "acro", { localize: identityLocalize }).state, "buffed");
+});
+
+test("Skill: R9 parity (atr.* alias isolation & counterfactual, pool-only @tamanho tracking, deterministic temp .atributo swap)", () => {
+  const allEntries = (b) => b.groups.flatMap((g) => g.entries);
+
+  // 1a. Temp geral +2 canceled by atr.des = '-1 * @pericia' -> neutral
+  const actorAtrAliasCancel = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    modificadores: { pericias: { geral: ["2"], resistencia: [], semataque: [], ataque: [], atr: { des: ["-1 * @pericia"] } } },
+    appliedEffects: [
+      { name: "Inspiração", isTemporary: true, system: { changes: [{ key: "system.modificadores.pericias.geral", type: "add", value: "2", phase: "initial" }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 4 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, pericia: 2 },
+  });
+  assert.strictEqual(buildSkillBreakdown(actorAtrAliasCancel, "acro", { localize: identityLocalize }).state, "neutral");
+
+  // 1b. Final-phase geral override must NOT leak into atr.des = '@pericia' -> zero unattributed
+  const actorFinalGeralAtr = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    modificadores: { pericias: { geral: ["5"], resistencia: [], semataque: [], ataque: [], atr: { des: ["@pericia"] } } },
+    appliedEffects: [
+      { name: "Final Geral", isTemporary: false, system: { changes: [{ key: "system.modificadores.pericias.geral", type: "override", value: "5", phase: "final" }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 4 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, pericia: 5 },
+  });
+  actorFinalGeralAtr._source.system.modificadores = { pericias: { geral: [], resistencia: [], semataque: [], ataque: [], atr: { des: ["@pericia"] } } };
+  const resFinalGeralAtr = buildSkillBreakdown(actorFinalGeralAtr, "acro", { localize: identityLocalize });
+  assert.ok(!allEntries(resFinalGeralAtr).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+
+  // 2. Pool-only '@tamanho' in geral + temporary size change med -> peq (+2) on non-size skill -> buffed
+  const actorPoolTamanho = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    tracos: { tamanho: "peq" },
+    modificadores: { pericias: { geral: ["@tamanho"], resistencia: [], semataque: [], ataque: [], atr: {} } },
+    appliedEffects: [
+      { name: "Reduzir", isTemporary: true, system: { changes: [{ key: "system.tracos.tamanho", type: "override", value: "peq", phase: "initial" }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, size: false, outros: 0, bonus: [], condi: 0, value: 6 } },
+    sourcePericias: { acro: { atributo: "des", size: false, outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, tamanho: 2 },
+  });
+  actorPoolTamanho._source.system.tracos = { tamanho: "med" };
+  actorPoolTamanho._source.system.modificadores = { pericias: { geral: ["@tamanho"], resistencia: [], semataque: [], ataque: [], atr: {} } };
+  assert.strictEqual(buildSkillBreakdown(actorPoolTamanho, "acro", { localize: identityLocalize }).state, "buffed");
+
+  // 3. Deterministic temporary .atributo swap (DES +2 -> FOR +4) -> buffed (not suppressed to neutral)
+  const actorTempAttrSwap = makeActor({
+    nivel: 4,
+    atributos: {
+      for: { base: 4, racial: 0, bonus: 0, value: 4 },
+      des: { base: 2, racial: 0, bonus: 0, value: 2 },
+    },
+    appliedEffects: [
+      { name: "Força Bruta", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.atributo", type: "override", value: "for", phase: "initial" }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "for", treinado: false, outros: 0, bonus: [], condi: 0, value: 6 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: [] } },
+  });
+  const resSwap = buildSkillBreakdown(actorTempAttrSwap, "acro", { localize: identityLocalize });
+  assert.strictEqual(resSwap.state, "buffed");
+  assert.ok(!allEntries(resSwap).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+});
+
+test("Skill: R10 parity — swapped ability uncertainty, sequential aliases, transitive/braced @tamanho, @-referenced .atributo", () => {
+  const allEntries = (res) => res.groups.flatMap((g) => g.entries);
+
+  // 1. Temporary .atributo swap away from an ability carrying a non-deterministic dice AE -> neutral (uncertain)
+  const actorUncertainOrigin = makeActor({
+    nivel: 4,
+    atributos: {
+      for: { base: 2, racial: 0, bonus: 0, value: 4 },
+      sab: { base: 5, racial: 0, bonus: 0, value: 5 },
+    },
+    appliedEffects: [
+      { name: "Força Caótica", isTemporary: false, system: { changes: [{ key: "system.atributos.for.value", type: "add", value: "1d4", phase: "initial" }] } },
+      { name: "Foco Temporário", isTemporary: true, system: { changes: [{ key: "system.pericias.atle.atributo", type: "override", value: "sab", phase: "initial" }] } },
+    ],
+    pericias: { atle: { label: "Atletismo", atributo: "sab", treinado: false, outros: 0, bonus: [], condi: 0, value: 7 } },
+    sourcePericias: { atle: { atributo: "for", outros: 0, treinado: false, bonus: [] } },
+  });
+  assert.strictEqual(buildSkillBreakdown(actorUncertainOrigin, "atle", { localize: identityLocalize }).state, "neutral");
+
+  // 2. Sequential global aliases: geral = @des (with DES bonus), atr.des = @pericia -> no unexplained delta
+  const actorSeqAlias = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 2, value: 4 } },
+    appliedEffects: [
+      { name: "Bônus DES", isTemporary: false, system: { changes: [{ key: "system.atributos.des.bonus", type: "add", value: "2", phase: "initial" }] } },
+    ],
+    modificadores: { pericias: { geral: ["@des"], resistencia: [], semataque: [], ataque: [], atr: { des: ["@pericia"] } } },
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 10 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 4, pericia: 4 },
+  });
+  actorSeqAlias._source.system.modificadores = { pericias: { geral: ["@des"], resistencia: [], semataque: [], ataque: [], atr: { des: ["@pericia"] } } };
+  const resSeq = buildSkillBreakdown(actorSeqAlias, "acro", { localize: identityLocalize });
+  assert.ok(!allEntries(resSeq).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+
+  // 2b. semataque = -1 * @pericia exactly cancels a temporary geral bonus -> neutral
+  const actorCancelAlias = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Buff Geral Temp", isTemporary: true, system: { changes: [{ key: "system.modificadores.pericias.geral", type: "add", value: "2", phase: "initial" }] } },
+    ],
+    modificadores: { pericias: { geral: ["2"], resistencia: [], semataque: ["-1 * @pericia"], ataque: [], atr: {} } },
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 4 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, pericia: 2, semataque: -2 },
+  });
+  actorCancelAlias._source.system.modificadores = { pericias: { geral: [], resistencia: [], semataque: ["-1 * @pericia"], ataque: [], atr: {} } };
+  assert.strictEqual(buildSkillBreakdown(actorCancelAlias, "acro", { localize: identityLocalize }).state, "neutral");
+
+  // 3. Indirect @tamanho via non-routed ataque pool (atr.des = @ataque, ataque = @tamanho) AND braced @{tamanho}
+  const actorIndirectSize = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    tracos: { tamanho: "peq" },
+    appliedEffects: [
+      { name: "Encolher", isTemporary: true, system: { changes: [{ key: "system.tracos.tamanho", type: "override", value: "peq", phase: "initial" }] } },
+    ],
+    modificadores: { pericias: { geral: [], resistencia: [], semataque: [], ataque: ["@tamanho"], atr: { des: ["@ataque"] } } },
+    pericias: { acro: { label: "Acrobacia", atributo: "des", size: false, treinado: false, outros: 0, bonus: [], condi: 0, value: 6 } },
+    sourcePericias: { acro: { atributo: "des", size: false, outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, tamanho: 2, ataque: 2 },
+  });
+  actorIndirectSize._source.system.tracos = { tamanho: "med" };
+  actorIndirectSize._source.system.modificadores = { pericias: { geral: [], resistencia: [], semataque: [], ataque: ["@tamanho"], atr: { des: ["@ataque"] } } };
+  assert.strictEqual(buildSkillBreakdown(actorIndirectSize, "acro", { localize: identityLocalize }).state, "buffed");
+
+  const actorBracedSize = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    tracos: { tamanho: "peq" },
+    appliedEffects: [
+      { name: "Encolher", isTemporary: true, system: { changes: [{ key: "system.tracos.tamanho", type: "override", value: "peq", phase: "initial" }] } },
+    ],
+    modificadores: { pericias: { geral: [], resistencia: [], semataque: [], ataque: [], atr: { des: ["@{tamanho}"] } } },
+    pericias: { acro: { label: "Acrobacia", atributo: "des", size: false, treinado: false, outros: 0, bonus: [], condi: 0, value: 6 } },
+    sourcePericias: { acro: { atributo: "des", size: false, outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, tamanho: 2 },
+  });
+  actorBracedSize._source.system.tracos = { tamanho: "med" };
+  actorBracedSize._source.system.modificadores = { pericias: { geral: [], resistencia: [], semataque: [], ataque: [], atr: { des: ["@{tamanho}"] } } };
+  assert.strictEqual(buildSkillBreakdown(actorBracedSize, "acro", { localize: identityLocalize }).state, "buffed");
+
+  // 4. @-referenced .atributo override (@pericias.fort.atributo -> "con") exposes temporary atr.con pool
+  const actorRefAttr = makeActor({
+    nivel: 4,
+    atributos: {
+      for: { base: 3, racial: 0, bonus: 0, value: 3 },
+      des: { base: 1, racial: 0, bonus: 0, value: 1 },
+      con: { base: 1, racial: 0, bonus: 0, value: 1 },
+    },
+    appliedEffects: [
+      { name: "Vigor Perm", isTemporary: false, system: { changes: [{ key: "system.pericias.acro.atributo", type: "override", value: "@pericias.fort.atributo", phase: "initial", priority: 10 }] } },
+      { name: "Força Temp", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.atributo", type: "override", value: "for", phase: "initial", priority: 50 }] } },
+      { name: "Bônus CON Temp", isTemporary: true, system: { changes: [{ key: "system.modificadores.pericias.atr.con", type: "add", value: "2", phase: "initial" }] } },
+    ],
+    modificadores: { pericias: { geral: [], resistencia: [], semataque: [], ataque: [], atr: { con: ["2"] } } },
+    pericias: {
+      fort: { label: "Fortitude", atributo: "con", treinado: false, outros: 0, bonus: [], condi: 0, value: 5 },
+      acro: { label: "Acrobacia", atributo: "for", treinado: false, outros: 0, bonus: [], condi: 0, value: 5 },
+    },
+    sourcePericias: {
+      fort: { atributo: "con", outros: 0, treinado: false, bonus: [] },
+      acro: { atributo: "des", outros: 0, treinado: false, bonus: [] },
+    },
+    rollData: { meionivel: 2, for: 3, des: 1, con: 1, pericias: { fort: { atributo: "con" } } },
+  });
+  actorRefAttr._source.system.modificadores = { pericias: { geral: [], resistencia: [], semataque: [], ataque: [], atr: { con: [] } } };
+  // Full = 2 (meionivel) + 3 (for) = 5; Perm-only = 2 (meionivel) + 1 (con, no temp atr.con) = 3 -> buffed!
+  assert.strictEqual(buildSkillBreakdown(actorRefAttr, "acro", { localize: identityLocalize }).state, "buffed");
+});
+
+test("Skill: R11 parity — native T20 pool order (ataque -> resistencia) and @pda alias counterfactual", () => {
+  // 1. resistencia = @ataque with temporary +2 ataque effect -> Fortitude goes 3 -> 5 (buffed)
+  const actorResAtk = makeActor({
+    nivel: 4,
+    atributos: { con: { base: 1, racial: 0, bonus: 0, value: 1 } },
+    appliedEffects: [
+      { name: "Ataque Temp", isTemporary: true, system: { changes: [{ key: "system.modificadores.pericias.ataque", type: "add", value: "2", phase: "initial" }] } },
+    ],
+    modificadores: { pericias: { geral: [], resistencia: ["@ataque"], semataque: [], ataque: ["2"], atr: {} } },
+    pericias: { fort: { label: "Fortitude", atributo: "con", treinado: false, outros: 0, bonus: [], condi: 0, value: 5 } },
+    sourcePericias: { fort: { atributo: "con", outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, con: 1, ataque: 2, resistencia: 2 },
+  });
+  actorResAtk._source.system.modificadores = { pericias: { geral: [], resistencia: ["@ataque"], semataque: [], ataque: [], atr: {} } };
+  assert.strictEqual(buildSkillBreakdown(actorResAtk, "fort", { localize: identityLocalize }).state, "buffed");
+
+  // 2. Skill with pda: true and bonus: ["-1 * @pda"] stays at 4 with or without temp -2 PDA -> neutral
+  const actorPdaCancel = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    defesa: { pda: -2 },
+    appliedEffects: [
+      { name: "Armadura Pesada Temp", isTemporary: true, system: { changes: [{ key: "system.attributes.defesa.pda", type: "add", value: "-2", phase: "initial" }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "des", pda: true, treinado: false, outros: 0, bonus: ["-1 * @pda"], condi: 0, value: 4 } },
+    sourcePericias: { acro: { atributo: "des", pda: true, outros: 0, treinado: false, bonus: ["-1 * @pda"] } },
+    rollData: { meionivel: 2, des: 2, pda: -2 },
+  });
+  actorPdaCancel._source.system.attributes.defesa.pda = 0;
+  assert.strictEqual(buildSkillBreakdown(actorPdaCancel, "acro", { localize: identityLocalize }).state, "neutral");
+});
+
+test("Skill: R12 parity — pre-equipment @pda in global pools, unpublished alias isolation, O(1) independent pool reuse", () => {
+  const allEntries = (res) => res.groups.flatMap((g) => g.entries);
+
+  // 1. Armor -2 + temp PDA -1 with resistencia -> @ataque -> @pda:
+  // Global pools read pre-equipment PDA (-1, not -3), so Fortitude = meionivel(2) + con(1) + res(-1) = 2 (debuffed, no unattributed)
+  const actorPreEquipPda = makeActor({
+    nivel: 4,
+    atributos: { con: { base: 1, racial: 0, bonus: 0, value: 1 } },
+    defesa: { pda: -3 },
+    items: [
+      { id: "arm1", name: "Cota de Malha", type: "equipamento", system: { tipo: "pesada", equipado: true, armadura: { value: 6, penalidade: -2 } } },
+    ],
+    appliedEffects: [
+      { name: "Peso Mágico", isTemporary: true, system: { changes: [{ key: "system.attributes.defesa.pda", type: "add", value: "-1", phase: "initial" }] } },
+    ],
+    modificadores: { pericias: { geral: [], resistencia: ["@ataque"], semataque: [], ataque: ["@pda"], atr: {} } },
+    pericias: { fort: { label: "Fortitude", atributo: "con", treinado: false, outros: 0, bonus: [], condi: 0, value: 2 } },
+    sourcePericias: { fort: { atributo: "con", outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, con: 1, pda: -3, ataque: -1, resistencia: -1 },
+  });
+  actorPreEquipPda._source.system.attributes.defesa.pda = 0;
+  actorPreEquipPda._source.system.modificadores = { pericias: { geral: [], resistencia: ["@ataque"], semataque: [], ataque: ["@pda"], atr: {} } };
+  const resPdaPool = buildSkillBreakdown(actorPreEquipPda, "fort", { localize: identityLocalize });
+  assert.strictEqual(resPdaPool.state, "debuffed");
+  assert.ok(!allEntries(resPdaPool).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+
+  // 2. Earlier pool (geral = @ataque) must NOT read unpublished later alias (@ataque = +2)
+  const actorUnpublished = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    modificadores: { pericias: { geral: ["@ataque"], resistencia: [], semataque: [], ataque: ["2"], atr: {} } },
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 4 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, pericia: 0, ataque: 2 },
+  });
+  actorUnpublished._source.system.modificadores = { pericias: { geral: ["@ataque"], resistencia: [], semataque: [], ataque: ["2"], atr: {} } };
+  const resUnpub = buildSkillBreakdown(actorUnpublished, "acro", { localize: identityLocalize });
+  assert.ok(!allEntries(resUnpub).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+});
+
+test("Skill: R13 parity — unpublished alias defaults to 0 in arithmetic, final-phase alias snapshot, nested @attributes.defesa.pda", () => {
+  const allEntries = (res) => res.groups.flatMap((g) => g.entries);
+
+  // 1. geral = ["@ataque + 2"] resolves unpublished @ataque as 0 -> contributes +2 (deterministic, no unattributed)
+  const actorUnpubArith = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    modificadores: { pericias: { geral: ["@ataque + 2"], resistencia: [], semataque: [], ataque: ["5"], atr: {} } },
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 6 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, pericia: 2, ataque: 5 },
+  });
+  actorUnpubArith._source.system.modificadores = { pericias: { geral: ["@ataque + 2"], resistencia: [], semataque: [], ataque: ["5"], atr: {} } };
+  const resArith = buildSkillBreakdown(actorUnpubArith, "acro", { localize: identityLocalize });
+  assert.ok(!allEntries(resArith).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+
+  // 2. Final .value -= @pericia with armor PDA -2 and geral = ["@pda"]:
+  // During prepareSkill, geral = 0 (pre-equip PDA); during final AEs, getRollData() sees post-equip PDA (-2) so @pericia = -2 -> -= -2 adds +2 -> buffed!
+  const actorFinalAlias = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    defesa: { pda: -2 },
+    items: [
+      { id: "arm1", name: "Cota de Malha", type: "equipamento", system: { tipo: "pesada", equipado: true, armadura: { value: 6, penalidade: -2 } } },
+    ],
+    appliedEffects: [
+      { name: "Compensar PDA", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.value", type: "subtract", value: "@pericia", phase: "final" }] } },
+    ],
+    modificadores: { pericias: { geral: ["@pda"], resistencia: [], semataque: [], ataque: [], atr: {} } },
+    pericias: { acro: { label: "Acrobacia", atributo: "des", pda: false, treinado: false, outros: 0, bonus: [], condi: 0, value: 6 } },
+    sourcePericias: { acro: { atributo: "des", pda: false, outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, pda: -2, pericia: -2 },
+  });
+  actorFinalAlias._source.system.attributes.defesa.pda = 0;
+  actorFinalAlias._source.system.modificadores = { pericias: { geral: ["@pda"], resistencia: [], semataque: [], ataque: [], atr: {} } };
+  const resFinalAlias = buildSkillBreakdown(actorFinalAlias, "acro", { localize: identityLocalize });
+  assert.strictEqual(resFinalAlias.state, "buffed");
+  assert.ok(!allEntries(resFinalAlias).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+
+  // 3. Nested @attributes.defesa.pda in global pool reads pre-equipment PDA (0, not -2)
+  const actorNestedPda = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    defesa: { pda: -2 },
+    items: [
+      { id: "arm1", name: "Cota de Malha", type: "equipamento", system: { tipo: "pesada", equipado: true, armadura: { value: 6, penalidade: -2 } } },
+    ],
+    modificadores: { pericias: { geral: ["@attributes.defesa.pda"], resistencia: [], semataque: [], ataque: [], atr: {} } },
+    pericias: { acro: { label: "Acrobacia", atributo: "des", pda: false, treinado: false, outros: 0, bonus: [], condi: 0, value: 4 } },
+    sourcePericias: { acro: { atributo: "des", pda: false, outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, pda: -2, attributes: { defesa: { pda: -2 } } },
+  });
+  actorNestedPda._source.system.attributes.defesa.pda = 0;
+  actorNestedPda._source.system.modificadores = { pericias: { geral: ["@attributes.defesa.pda"], resistencia: [], semataque: [], ataque: [], atr: {} } };
+  const resNested = buildSkillBreakdown(actorNestedPda, "acro", { localize: identityLocalize });
+  assert.ok(!allEntries(resNested).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+});
+
+test("Skill: R14 parity — self-referential final @pericias.<key>.value and pre-bonus @atributoChave during prepareSkill", () => {
+  const allEntries = (res) => res.groups.flatMap((g) => g.entries);
+
+  // 1. Final += @pericias.acro.value reads prepared value (4), NOT post-effect live value (8)
+  const actorSelfRefFinal = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Dobrar Acrobacia", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "@pericias.acro.value", phase: "final" }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 8 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, pericias: { acro: { value: 8 } } },
+  });
+  const resSelfRef = buildSkillBreakdown(actorSelfRefFinal, "acro", { localize: identityLocalize });
+  assert.strictEqual(resSelfRef.state, "buffed");
+  assert.ok(!allEntries(resSelfRef).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+  const dblRow = allEntries(resSelfRef).find((r) => r.label === "Dobrar Acrobacia");
+  assert.strictEqual(dblRow?.numeric, 4);
+
+  // 2. @atributoChave in skill.bonus[] uses pre-bonus value (2), NOT post-bonus (3)
+  const actorCastKey = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 1, value: 3 } },
+    appliedEffects: [
+      { name: "Bônus DES", isTemporary: false, system: { changes: [{ key: "system.atributos.des.bonus", type: "add", value: "1", phase: "initial" }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: ["@atributoChave"], condi: 0, value: 7 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: ["@atributoChave"] } },
+    rollData: { meionivel: 2, des: 3, atributoChave: 3 },
+  });
+  actorCastKey.system.attributes.conjuracao = "des";
+  actorCastKey._source.system.attributes.conjuracao = "des";
+  const resCastKey = buildSkillBreakdown(actorCastKey, "acro", { localize: identityLocalize });
+  assert.ok(!allEntries(resCastKey).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+});
+
+test("Skill: R15 parity — stacked final self-ref, final .condi uses finalPhaseRollData, missing Roll refs default to 0", () => {
+  const allEntries = (res) => res.groups.flatMap((g) => g.entries);
+
+  // 1. Stacked final effects: +1 (priority 10) then +@pericias.acro.value (priority 20) -> 4 -> 5 -> 10 (+5 from second)
+  const actorStackedFinal = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Passo 1", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "1", phase: "final", priority: 10 }] } },
+      { name: "Passo 2", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "@pericias.acro.value", phase: "final", priority: 20 }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 10 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, pericias: { acro: { value: 10 } } },
+  });
+  const resStacked = buildSkillBreakdown(actorStackedFinal, "acro", { localize: identityLocalize });
+  assert.strictEqual(resStacked.state, "buffed");
+  assert.ok(!allEntries(resStacked).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+  assert.strictEqual(allEntries(resStacked).find((r) => r.label === "Passo 2")?.numeric, 5);
+
+  // 2. Final .condi += @atributoChave (casting DES 2 pre-bonus, 3 post-bonus) -> residual condi is 0, state neutral
+  const actorFinalCondi = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 1, value: 3 } },
+    appliedEffects: [
+      { name: "Bônus DES", isTemporary: false, system: { changes: [{ key: "system.atributos.des.bonus", type: "add", value: "1", phase: "initial" }] } },
+      { name: "Condi Final", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.condi", type: "add", value: "@atributoChave", phase: "final" }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 3, value: 5 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: [], condi: 0 } },
+    rollData: { meionivel: 2, des: 3, atributoChave: 3 },
+  });
+  actorFinalCondi.system.attributes.conjuracao = "des";
+  actorFinalCondi._source.system.attributes.conjuracao = "des";
+  const resFinalCondi = buildSkillBreakdown(actorFinalCondi, "acro", { localize: identityLocalize });
+  assert.strictEqual(resFinalCondi.state, "neutral");
+  assert.ok(!allEntries(resFinalCondi).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+
+  // 3. Missing data reference in pool Roll formula (@atributoChave + 2 with no casting ability) -> +2 deterministic
+  const actorMissingPoolRef = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    modificadores: { pericias: { geral: ["@atributoChave + 2"], resistencia: [], semataque: [], ataque: [], atr: {} } },
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 6 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2 },
+  });
+  actorMissingPoolRef._source.system.modificadores = { pericias: { geral: ["@atributoChave + 2"], resistencia: [], semataque: [], ataque: [], atr: {} } };
+  const resMissing = buildSkillBreakdown(actorMissingPoolRef, "acro", { localize: identityLocalize });
+  assert.ok(!allEntries(resMissing).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+});
+
+test("Skill: R16 parity — final .condi self-ref, cross-skill final priority, skipped @missing AE, null Roll ref", () => {
+  const allEntries = (res) => res.groups.flatMap((g) => g.entries);
+
+  // 1. Initial .condi +1 + final .condi += @pericias.acro.condi -> residual condi is 0, state buffed
+  const actorCondiSelf = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Condi Init", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.condi", type: "add", value: "1", phase: "initial" }] } },
+      { name: "Condi Final", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.condi", type: "add", value: "@pericias.acro.condi", phase: "final" }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 2, value: 5 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: [], condi: 0 } },
+    rollData: { meionivel: 2, des: 2, pericias: { acro: { condi: 2, value: 5 } } },
+  });
+  const resCondiSelf = buildSkillBreakdown(actorCondiSelf, "acro", { localize: identityLocalize });
+  assert.strictEqual(resCondiSelf.state, "buffed");
+  assert.ok(!allEntries(resCondiSelf).some((r) => r.label === "PARAGON.Breakdown.TagCondition"));
+
+  // 2. Cross-skill final priority: acro += @pericias.fort.value (p10) before fort += 3 (p20) -> acro gets +4 (not +7)
+  const actorCrossSkill = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 }, con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Acro Lê Fort", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "@pericias.fort.value", phase: "final", priority: 10 }] } },
+      { name: "Fort Depois", isTemporary: true, system: { changes: [{ key: "system.pericias.fort.value", type: "add", value: "3", phase: "final", priority: 20 }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 8 },
+      fort: { label: "Fortitude", atributo: "con", treinado: false, outros: 0, bonus: [], condi: 0, value: 7 },
+    },
+    sourcePericias: {
+      acro: { atributo: "des", outros: 0, treinado: false, bonus: [] },
+      fort: { atributo: "con", outros: 0, treinado: false, bonus: [] },
+    },
+    rollData: { meionivel: 2, des: 2, con: 2, pericias: { acro: { value: 8 }, fort: { value: 7 } } },
+  });
+  const resCross = buildSkillBreakdown(actorCrossSkill, "acro", { localize: identityLocalize });
+  assert.strictEqual(resCross.state, "buffed");
+  assert.strictEqual(allEntries(resCross).find((r) => r.label === "Acro Lê Fort")?.numeric, 4);
+  assert.ok(!allEntries(resCross).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+
+  // 3. Valid final +1 followed by skipped +@missing -> Foundry skips @missing, state stays buffed
+  const actorSkippedMissing = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Buff Válido", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "1", phase: "final", priority: 10 }] } },
+      { name: "Ref Ausente", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "@missing", phase: "final", priority: 20 }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 5 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, pericias: { acro: { value: 5 } } },
+  });
+  const resSkipped = buildSkillBreakdown(actorSkippedMissing, "acro", { localize: identityLocalize });
+  assert.strictEqual(resSkipped.state, "buffed");
+  assert.ok(!allEntries(resSkipped).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+
+  // 4. Present-but-null Roll reference (@optional + 2 with optional: null) -> +2 deterministic
+  const actorNullRef = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    modificadores: { pericias: { geral: ["@optional + 2"], resistencia: [], semataque: [], ataque: [], atr: {} } },
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 6 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, optional: null },
+  });
+  actorNullRef._source.system.modificadores = { pericias: { geral: ["@optional + 2"], resistencia: [], semataque: [], ataque: [], atr: {} } };
+  const resNullRef = buildSkillBreakdown(actorNullRef, "acro", { localize: identityLocalize });
+  assert.ok(!allEntries(resNullRef).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+});
+
+test("Skill: R17 parity — peer ability override, peer counterfactual pips, later peer dice isolation, unresolved vs formula string", () => {
+  const allEntries = (res) => res.groups.flatMap((g) => g.entries);
+
+  // 1. Initial Fortitude ability override + final Acrobacia reading @pericias.fort.value (no crash, uses overridden ability)
+  const actorPeerAttr = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 }, con: { base: 1, racial: 0, bonus: 0, value: 1 }, sab: { base: 4, racial: 0, bonus: 0, value: 4 } },
+    appliedEffects: [
+      { name: "Fort SAB", isTemporary: false, system: { changes: [{ key: "system.pericias.fort.atributo", type: "override", value: "sab", phase: "initial" }] } },
+      { name: "Acro Lê Fort", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "@pericias.fort.value", phase: "final", priority: 10 }] } },
+      { name: "Fort Final", isTemporary: false, system: { changes: [{ key: "system.pericias.fort.value", type: "add", value: "2", phase: "final", priority: 20 }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 10 },
+      fort: { label: "Fortitude", atributo: "sab", treinado: false, outros: 0, bonus: [], condi: 0, value: 8 },
+    },
+    sourcePericias: {
+      acro: { atributo: "des", outros: 0, treinado: false, bonus: [] },
+      fort: { atributo: "con", outros: 0, treinado: false, bonus: [] },
+    },
+    rollData: { meionivel: 2, des: 2, con: 1, sab: 4, pericias: { acro: { value: 10 }, fort: { value: 8 } } },
+  });
+  const resPeerAttr = buildSkillBreakdown(actorPeerAttr, "acro", { localize: identityLocalize });
+  assert.strictEqual(resPeerAttr.state, "buffed");
+  assert.strictEqual(allEntries(resPeerAttr).find((r) => r.label === "Acro Lê Fort")?.numeric, 6);
+
+  // 2. Permanent Acrobacia copies temporarily buffed Fortitude (+3) -> state buffed (not neutral)
+  const actorPermCopiesTempPeer = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 }, con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Fort Temp", isTemporary: true, system: { changes: [{ key: "system.pericias.fort.value", type: "add", value: "3", phase: "final", priority: 10 }] } },
+      { name: "Acro Perm", isTemporary: false, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "@pericias.fort.value", phase: "final", priority: 20 }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 11 },
+      fort: { label: "Fortitude", atributo: "con", treinado: false, outros: 0, bonus: [], condi: 0, value: 7 },
+    },
+    sourcePericias: {
+      acro: { atributo: "des", outros: 0, treinado: false, bonus: [] },
+      fort: { atributo: "con", outros: 0, treinado: false, bonus: [] },
+    },
+    rollData: { meionivel: 2, des: 2, con: 2, pericias: { acro: { value: 11 }, fort: { value: 7 } } },
+  });
+  const resPermPeer = buildSkillBreakdown(actorPermCopiesTempPeer, "acro", { localize: identityLocalize });
+  assert.strictEqual(resPermPeer.state, "buffed");
+
+  // 3. Single temp effect gives Acrobacia -1 (initial) and Fortitude +3 (final p10) while perm Acro reads Fort (p20) -> net +2 -> buffed
+  const actorCombinedTemp = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 }, con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      {
+        name: "Troca",
+        isTemporary: true,
+        system: {
+          changes: [
+            { key: "system.pericias.acro.outros", type: "add", value: "-1", phase: "initial" },
+            { key: "system.pericias.fort.value", type: "add", value: "3", phase: "final", priority: 10 },
+          ],
+        },
+      },
+      { name: "Acro Perm", isTemporary: false, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "@pericias.fort.value", phase: "final", priority: 20 }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: -1, bonus: [], condi: 0, value: 10 },
+      fort: { label: "Fortitude", atributo: "con", treinado: false, outros: 0, bonus: [], condi: 0, value: 7 },
+    },
+    sourcePericias: {
+      acro: { atributo: "des", outros: 0, treinado: false, bonus: [] },
+      fort: { atributo: "con", outros: 0, treinado: false, bonus: [] },
+    },
+    rollData: { meionivel: 2, des: 2, con: 2, pericias: { acro: { value: 10 }, fort: { value: 7 } } },
+  });
+  const resCombined = buildSkillBreakdown(actorCombinedTemp, "acro", { localize: identityLocalize });
+  assert.strictEqual(resCombined.state, "buffed");
+
+  // 4. Later peer dice (p20) does not taint earlier deterministic Acro read (p10) -> state buffed
+  const actorLaterDice = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 }, con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Acro Lê Fort", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "@pericias.fort.value", phase: "final", priority: 10 }] } },
+      { name: "Fort Dado", isTemporary: true, system: { changes: [{ key: "system.pericias.fort.value", type: "add", value: "1d4", phase: "final", priority: 20 }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 8 },
+      fort: { label: "Fortitude", atributo: "con", treinado: false, outros: 0, bonus: [], condi: 0, value: 6 },
+    },
+    sourcePericias: {
+      acro: { atributo: "des", outros: 0, treinado: false, bonus: [] },
+      fort: { atributo: "con", outros: 0, treinado: false, bonus: [] },
+    },
+    rollData: { meionivel: 2, des: 2, con: 2, pericias: { acro: { value: 8 }, fort: { value: 6 } } },
+  });
+  const resLaterDice = buildSkillBreakdown(actorLaterDice, "acro", { localize: identityLocalize });
+  assert.strictEqual(resLaterDice.state, "buffed");
+
+  // 5. @missing + 1d4 is skipped by Foundry (keeps buffed), whereas @formula = "2 + 3" is non-deterministic (not silently dropped)
+  const actorMissingDice = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Buff", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "1", phase: "final", priority: 10 }] } },
+      { name: "Ausente Dado", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "@missing + 1d4", phase: "final", priority: 20 }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 5 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, pericias: { acro: { value: 5 } } },
+  });
+  const resMissingDice = buildSkillBreakdown(actorMissingDice, "acro", { localize: identityLocalize });
+  assert.strictEqual(resMissingDice.state, "buffed");
+
+  const actorFormulaString = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Formula String", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "@formula", phase: "final", priority: 10 }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 9 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, formula: "2 + 3", pericias: { acro: { value: 9 } } },
+  });
+  const resFormulaStr = buildSkillBreakdown(actorFormulaString, "acro", { localize: identityLocalize });
+  assert.ok(allEntries(resFormulaStr).some((r) => r.label === "Formula String" && r.kind === "note"));
+});
+
+test("Skill: R18 parity — peer ability/wildcard counterfactuals, absent peer unresolved, peer boolean training formula, inspected field taint", () => {
+  const allEntries = (res) => res.groups.flatMap((g) => g.entries);
+
+  // 1. Permanent Acro reads Fort while temporary +3 CON raises Fort -> state buffed (not neutral)
+  const actorPeerAbilityTemp = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 }, con: { base: 2, racial: 0, bonus: 3, value: 5 } },
+    appliedEffects: [
+      { name: "Vigor Temp", isTemporary: true, system: { changes: [{ key: "system.atributos.con.bonus", type: "add", value: "3", phase: "initial" }] } },
+      { name: "Acro Perm", isTemporary: false, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "@pericias.fort.value", phase: "final" }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 11 },
+      fort: { label: "Fortitude", atributo: "con", treinado: false, outros: 0, bonus: [], condi: 0, value: 7 },
+    },
+    sourcePericias: {
+      acro: { atributo: "des", outros: 0, treinado: false, bonus: [] },
+      fort: { atributo: "con", outros: 0, treinado: false, bonus: [] },
+    },
+    rollData: { meionivel: 2, des: 2, con: 5, pericias: { acro: { value: 11 }, fort: { value: 7 } } },
+  });
+  const resPeerAbility = buildSkillBreakdown(actorPeerAbilityTemp, "acro", { localize: identityLocalize });
+  assert.strictEqual(resPeerAbility.state, "buffed");
+
+  // 2. Permanent Acro reads @pericias.fort.condi with temporary wildcard +3 condi -> state buffed
+  const actorPeerWildcardCondi = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 }, con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Wildcard Condi", isTemporary: true, system: { changes: [{ key: "system.pericias.*.condi", type: "add", value: "3", phase: "initial" }] } },
+      { name: "Acro Condi", isTemporary: false, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "@pericias.fort.condi", phase: "final" }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 3, value: 10 },
+      fort: { label: "Fortitude", atributo: "con", treinado: false, outros: 0, bonus: [], condi: 3, value: 7 },
+    },
+    sourcePericias: {
+      acro: { atributo: "des", outros: 0, treinado: false, bonus: [], condi: 0 },
+      fort: { atributo: "con", outros: 0, treinado: false, bonus: [], condi: 0 },
+    },
+    rollData: { meionivel: 2, des: 2, con: 2, pericias: { acro: { condi: 3, value: 10 }, fort: { condi: 3, value: 7 } } },
+  });
+  const resWildCondi = buildSkillBreakdown(actorPeerWildcardCondi, "acro", { localize: identityLocalize });
+  assert.strictEqual(resWildCondi.state, "buffed");
+
+  // 3. Absent peer @pericias.absent.value + 10 stays unresolved/skipped; temp override to 5 shows buffed (not debuffed)
+  const actorAbsentPeer = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Perm Ausente", isTemporary: false, system: { changes: [{ key: "system.pericias.acro.value", type: "override", value: "@pericias.absent.value + 10", phase: "final", priority: 10 }] } },
+      { name: "Temp Override", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.value", type: "override", value: "5", phase: "final", priority: 20 }] } },
+    ],
+    pericias: { acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 5 } },
+    sourcePericias: { acro: { atributo: "des", outros: 0, treinado: false, bonus: [] } },
+    rollData: { meionivel: 2, des: 2, pericias: { acro: { value: 5 } } },
+  });
+  const resAbsent = buildSkillBreakdown(actorAbsentPeer, "acro", { localize: identityLocalize });
+  assert.strictEqual(resAbsent.state, "buffed");
+
+  // 4. Peer training override via @flag -> true contributes +2 to peer pre-final (6 instead of 4)
+  const actorPeerTrainFormula = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 }, con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Treino Flag", isTemporary: false, system: { changes: [{ key: "system.pericias.fort.treinado", type: "override", value: "@flag", phase: "initial" }] } },
+      { name: "Acro Lê Fort", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "@pericias.fort.value", phase: "final", priority: 10 }] } },
+      { name: "Fort Final", isTemporary: false, system: { changes: [{ key: "system.pericias.fort.value", type: "add", value: "2", phase: "final", priority: 20 }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 10 },
+      fort: { label: "Fortitude", atributo: "con", treinado: true, outros: 0, bonus: [], condi: 0, value: 8 },
+    },
+    sourcePericias: {
+      acro: { atributo: "des", outros: 0, treinado: false, bonus: [] },
+      fort: { atributo: "con", outros: 0, treinado: false, bonus: [] },
+    },
+    rollData: { meionivel: 2, des: 2, con: 2, flag: true, pericias: { acro: { value: 10 }, fort: { value: 8 } } },
+  });
+  const resPeerTrain = buildSkillBreakdown(actorPeerTrainFormula, "acro", { localize: identityLocalize });
+  assert.strictEqual(allEntries(resPeerTrain).find((r) => r.label === "Acro Lê Fort")?.numeric, 6);
+  assert.ok(!allEntries(resPeerTrain).some((r) => r.label === "PARAGON.Breakdown.Unattributed"));
+
+  // 5. Inspected field dice taints downstream peer read: Acro += 1d4 -> Fort = Acro -> Acro = Fort + 2 (last override is note/nondeterministic)
+  const actorTaintBack = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 }, con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "Passo 1 Dado", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "1d4", phase: "final", priority: 10 }] } },
+      { name: "Passo 2 Fort", isTemporary: false, system: { changes: [{ key: "system.pericias.fort.value", type: "override", value: "@pericias.acro.value", phase: "final", priority: 20 }] } },
+      { name: "Passo 3 Volta", isTemporary: false, system: { changes: [{ key: "system.pericias.acro.value", type: "override", value: "@pericias.fort.value + 2", phase: "final", priority: 30 }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 7 },
+      fort: { label: "Fortitude", atributo: "con", treinado: false, outros: 0, bonus: [], condi: 0, value: 5 },
+    },
+    sourcePericias: {
+      acro: { atributo: "des", outros: 0, treinado: false, bonus: [] },
+      fort: { atributo: "con", outros: 0, treinado: false, bonus: [] },
+    },
+    rollData: { meionivel: 2, des: 2, con: 2, pericias: { acro: { value: 7 }, fort: { value: 5 } } },
+  });
+  const resTaintBack = buildSkillBreakdown(actorTaintBack, "acro", { localize: identityLocalize });
+  const passo3 = allEntries(resTaintBack).find((r) => r.label === "Passo 3 Volta");
+  assert.strictEqual(passo3?.kind, "note");
+  assert.strictEqual(passo3?.numeric, null);
+});
+
+test("Skill: R19 parity — peer resistencia counterfactual fallback, peer pda/size toggles, selfTainted preserved across literal add", () => {
+  const allEntries = (res) => res.groups.flatMap((g) => g.entries);
+
+  // 1. Perm semataque +5, temp resistencia +1, Acro reads Fort: removing temp restores semataque +5 (18 -> 14 => debuffed)
+  const actorResFallback = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 }, con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    modificadores: { pericias: { geral: [], resistencia: ["1"], semataque: ["5"], ataque: [], atr: {} } },
+    appliedEffects: [
+      { name: "Res Temp", isTemporary: true, system: { changes: [{ key: "system.modificadores.pericias.resistencia", type: "add", value: "1", phase: "initial" }] } },
+      { name: "Acro Perm", isTemporary: false, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "@pericias.fort.value", phase: "final" }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 14 },
+      fort: { label: "Fortitude", atributo: "con", treinado: false, outros: 0, bonus: [], condi: 0, value: 5 },
+    },
+    sourcePericias: {
+      acro: { atributo: "des", outros: 0, treinado: false, bonus: [] },
+      fort: { atributo: "con", outros: 0, treinado: false, bonus: [] },
+    },
+    rollData: { meionivel: 2, des: 2, con: 2, semataque: 5, resistencia: 1, pericias: { acro: { value: 14 }, fort: { value: 5 } } },
+  });
+  actorResFallback._source.system.modificadores = { pericias: { geral: [], resistencia: [], semataque: ["5"], ataque: [], atr: {} } };
+  const resResFallback = buildSkillBreakdown(actorResFallback, "acro", { localize: identityLocalize });
+  assert.strictEqual(resResFallback.state, "debuffed");
+
+  // 2. Temp -2 PDA affecting only Fort (pda: true) while Acro (pda: false) reads Fort -> debuffed
+  const actorPeerPda = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 }, con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    defesa: { pda: -2 },
+    appliedEffects: [
+      { name: "Peso Temp", isTemporary: true, system: { changes: [{ key: "system.attributes.defesa.pda", type: "add", value: "-2", phase: "initial" }] } },
+      { name: "Acro Perm", isTemporary: false, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "@pericias.fort.value", phase: "final" }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, pda: false, value: 6 },
+      fort: { label: "Fortitude", atributo: "con", treinado: false, outros: 0, bonus: [], condi: 0, pda: true, value: 2 },
+    },
+    sourcePericias: {
+      acro: { atributo: "des", outros: 0, treinado: false, bonus: [], pda: false },
+      fort: { atributo: "con", outros: 0, treinado: false, bonus: [], pda: true },
+    },
+    rollData: { meionivel: 2, des: 2, con: 2, pda: -2, pericias: { acro: { value: 6 }, fort: { value: 2 } } },
+  });
+  actorPeerPda._source.system.attributes.defesa = { pda: 0 };
+  const resPeerPda = buildSkillBreakdown(actorPeerPda, "acro", { localize: identityLocalize });
+  assert.strictEqual(resPeerPda.state, "debuffed");
+
+  // 3. Temp enabling Fort .size at Small (+2) while Acro reads Fort -> buffed
+  const actorPeerSize = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 }, con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    tracos: { tamanho: "peq" },
+    appliedEffects: [
+      { name: "Tam Fort", isTemporary: true, system: { changes: [{ key: "system.pericias.fort.size", type: "override", value: "true", phase: "initial" }] } },
+      { name: "Acro Perm", isTemporary: false, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "@pericias.fort.value", phase: "final" }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, size: false, value: 10 },
+      fort: { label: "Fortitude", atributo: "con", treinado: false, outros: 0, bonus: [], condi: 0, size: true, value: 6 },
+    },
+    sourcePericias: {
+      acro: { atributo: "des", outros: 0, treinado: false, bonus: [], size: false },
+      fort: { atributo: "con", outros: 0, treinado: false, bonus: [], size: false },
+    },
+    rollData: { meionivel: 2, des: 2, con: 2, tamanho: 2, pericias: { acro: { value: 10 }, fort: { value: 6 } } },
+  });
+  const resPeerSize = buildSkillBreakdown(actorPeerSize, "acro", { localize: identityLocalize });
+  assert.strictEqual(resPeerSize.state, "buffed");
+
+  // 4. Dice -> literal +1 -> Fort = Acro -> Acro = Fort + 2: taint preserved through +1 so final override stays non-deterministic note
+  const actorTaintAdd = makeActor({
+    nivel: 4,
+    atributos: { des: { base: 2, racial: 0, bonus: 0, value: 2 }, con: { base: 2, racial: 0, bonus: 0, value: 2 } },
+    appliedEffects: [
+      { name: "P1 Dado", isTemporary: true, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "1d4", phase: "final", priority: 10 }] } },
+      { name: "P2 Literal", isTemporary: false, system: { changes: [{ key: "system.pericias.acro.value", type: "add", value: "1", phase: "final", priority: 15 }] } },
+      { name: "P3 Fort", isTemporary: false, system: { changes: [{ key: "system.pericias.fort.value", type: "override", value: "@pericias.acro.value", phase: "final", priority: 20 }] } },
+      { name: "P4 Volta", isTemporary: false, system: { changes: [{ key: "system.pericias.acro.value", type: "override", value: "@pericias.fort.value + 2", phase: "final", priority: 30 }] } },
+    ],
+    pericias: {
+      acro: { label: "Acrobacia", atributo: "des", treinado: false, outros: 0, bonus: [], condi: 0, value: 8 },
+      fort: { label: "Fortitude", atributo: "con", treinado: false, outros: 0, bonus: [], condi: 0, value: 6 },
+    },
+    sourcePericias: {
+      acro: { atributo: "des", outros: 0, treinado: false, bonus: [] },
+      fort: { atributo: "con", outros: 0, treinado: false, bonus: [] },
+    },
+    rollData: { meionivel: 2, des: 2, con: 2, pericias: { acro: { value: 8 }, fort: { value: 6 } } },
+  });
+  const resTaintAdd = buildSkillBreakdown(actorTaintAdd, "acro", { localize: identityLocalize });
+  const p4 = allEntries(resTaintAdd).find((r) => r.label === "P4 Volta");
+  assert.strictEqual(p4?.kind, "note");
+  assert.strictEqual(p4?.numeric, null);
+});
+
+
+
+
 

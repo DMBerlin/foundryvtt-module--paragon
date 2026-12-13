@@ -32,6 +32,7 @@ import {
 import {
   buildAbilityBreakdown,
   buildDefenseBreakdown,
+  buildSkillBreakdown,
   buildSpellDCBreakdown,
   resolveStatBreakdown,
 } from "../stat-breakdown.mjs";
@@ -802,6 +803,7 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       rollAbility: ParagonCharacterSheet.#onRollAbility,
       inspectAbility: ParagonCharacterSheet.#onInspectAbility,
       rollSkill: ParagonCharacterSheet.#onRollSkill,
+      inspectSkill: ParagonCharacterSheet.#onInspectSkill,
       rollItem: ParagonCharacterSheet.#onRollItem,
       toggleEquip: ParagonCharacterSheet.#onToggleEquip,
       unequipItem: ParagonCharacterSheet.#onUnequipItem,
@@ -1102,7 +1104,15 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         const fallback = !target && lockedEl.dataset.paragonStatPin
           ? findVisible(`[data-paragon-tooltip='stat'][data-stat-key='${CSS.escape(lockedEl.dataset.paragonStatPin)}']`)
           : null;
-        const focusEl = target || fallback;
+        const skillFallback = !target && !fallback && String(lockedEl.dataset.paragonStatPin || "").startsWith("skill:")
+          ? (
+            findVisible("[data-paragon-search='skills']")
+            || findVisible("#paragon-oficio-input")
+            || findVisible("[data-action='createOficio']")
+            || findVisible(".paragon-tab.is-active")
+          )
+          : null;
+        const focusEl = target || fallback || skillFallback;
         if (focusEl && typeof focusEl.focus === "function") {
           focusEl.focus({ preventScroll: true });
         }
@@ -1473,7 +1483,33 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const actorUuid = pinnedEl.dataset.actorUuid;
     if (!statKey || actorUuid !== this.document.uuid) return;
     const breakdown = resolveStatBreakdown(statKey, this.document, sharedOpts);
-    if (!breakdown) return;
+    if (!breakdown) {
+      const hadFocus = document.activeElement instanceof HTMLElement && pinnedEl.contains(document.activeElement);
+      const closeBtn = pinnedEl.querySelector(".pg-tt-close");
+      if (closeBtn) {
+        closeBtn.click();
+      } else {
+        this.#lockedTooltipCleanups.get(pinnedEl)?.();
+        this.#lockedTooltips.delete(pinnedEl);
+        pinnedEl.remove();
+      }
+      if (hadFocus && this.element?.isConnected && String(statKey).startsWith("skill:")) {
+        const candidates = [
+          "[data-paragon-search='skills']",
+          "#paragon-oficio-input",
+          "[data-action='createOficio']",
+          ".paragon-tab.is-active",
+        ];
+        for (const sel of candidates) {
+          const el = this.element.querySelector(sel);
+          if (el instanceof HTMLElement && el.offsetParent !== null) {
+            el.focus({ preventScroll: true });
+            if (document.activeElement === el) break;
+          }
+        }
+      }
+      return;
+    }
 
     const html = buildStatBreakdownTooltipHTML(breakdown, { sheetId: this.id, actorUuid });
     const tmp = document.createElement("div");
@@ -1995,15 +2031,36 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
       };
     });
 
+    const pinKeyForRoll = formatPinKeybindingLabel({
+      bindings: game.keybindings?.get?.(MODULE_ID, "pinTooltip"),
+      excludeNativeActivation: true,
+    });
+
+    const buildRollInspectAriaLabel = (statName, signedVal, state, stateLabel) => {
+      const hint = pinKeyForRoll
+        ? game.i18n.format("PARAGON.Breakdown.AbilityInspectHint", { stat: statName, key: pinKeyForRoll })
+        : game.i18n.format("PARAGON.Breakdown.AbilityInspectHintUnbound", { stat: statName });
+      return `${statName}: ${signedVal}${state !== "neutral" ? ` (${stateLabel})` : ""} — ${hint}`;
+    };
+
     const mapSkill = (key) => {
       const sk = system.pericias?.[key];
       if (!sk) return null;
+      const label = sk.label || key.toUpperCase();
+      const signed = formatSigned(sk.value ?? 0);
+      const bd = buildSkillBreakdown(actor, key, breakdownOpts);
+      const state = bd?.state ?? "neutral";
+      const stateLabel = bd?.stateLabel ?? "";
       return {
         key,
-        label: sk.label || key.toUpperCase(),
+        label,
         value: sk.value ?? 0,
-        signed: formatSigned(sk.value ?? 0),
+        signed,
         trained: Boolean(sk.treinado),
+        state,
+        stateLabel,
+        ariaLabel: buildRollInspectAriaLabel(label, signed, state, stateLabel),
+        inspectLabel: game.i18n.format("PARAGON.Breakdown.InspectHint", { stat: label }),
       };
     };
 
@@ -2335,12 +2392,19 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     ];
 
     // M3: Skills (all standard + custom Ofícios; live search applied in DOM via #applySearchFilter)
+    // Only compute full skill breakdowns for all 35+ skills when the Skills grid (character/summary) is active;
+    // hover/tooltip still resolves any skill on demand via resolveStatBreakdown().
+    const computeAllSkillsBreakdown = this.#activeTab === "character" && this.#activeSubtab === "summary";
     const allSkills = Object.entries(system.pericias ?? {})
       .filter(([key, sk]) => sk && key !== "ofic")
       .map(([key, sk]) => {
         const cfgLabel = CONFIG.T20?.pericias?.[key]?.label;
         const label = sk.label || (cfgLabel ? game.i18n.localize(cfgLabel) : key.toUpperCase());
         const atrKey = sk.atributo || "for";
+        const signed = formatSigned(sk.value ?? 0);
+        const bd = computeAllSkillsBreakdown ? buildSkillBreakdown(actor, key, breakdownOpts) : null;
+        const state = bd?.state ?? "neutral";
+        const stateLabel = bd?.stateLabel ?? "";
         return {
           key,
           label,
@@ -2348,11 +2412,15 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
           atributoAbbr: ABILITY_LABELS[atrKey]?.abbr || atrKey.toUpperCase(),
           outros: Number(sk.outros) || 0,
           value: Number(sk.value) || 0,
-          signed: formatSigned(sk.value ?? 0),
+          signed,
           treinado: Boolean(sk.treinado),
           st: Boolean(sk.st),
           pda: Boolean(sk.pda),
           custom: Boolean(sk.custom || /^ofi[1-9]$|^_pc[1-9]$/.test(key)),
+          state,
+          stateLabel,
+          ariaLabel: buildRollInspectAriaLabel(label, signed, state, stateLabel),
+          inspectLabel: game.i18n.format("PARAGON.Breakdown.InspectHint", { stat: label }),
         };
       })
       .sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
@@ -3971,6 +4039,21 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
     const key = target.dataset.skill;
     if (!key || typeof this.document.rollPericia !== "function") return;
     await this.document.rollPericia(key, { event });
+  }
+
+  static #onInspectSkill(_event, target) {
+    const key = target.dataset.skill;
+    if (!key) return;
+    const origin = target.dataset.statOrigin;
+    const anchor = (target.previousElementSibling?.matches("[data-stat-key]") ? target.previousElementSibling : null)
+      ?? target.closest(".paragon-skill-row")?.querySelector(".paragon-skill-total")
+      ?? target;
+    const originSel = origin ? `[data-stat-origin='${CSS.escape(origin)}']` : "";
+    this.#openOrPinStatBreakdown(anchor, `skill:${key}`, {
+      focusClose: true,
+      returnFocusEl: target,
+      returnFocusSelector: `button[data-action='inspectSkill'][data-skill='${CSS.escape(key)}']${originSel}`,
+    });
   }
 
   static async #onRollItem(event, target) {

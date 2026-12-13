@@ -198,11 +198,18 @@ function lookupPath(obj, path) {
 
 const FOUNDRY_DATA_REF_RX = /@\{([-.\w]+)\}|@([-.\w]+)/g;
 
-function substituteRollDataPaths(str, rollData) {
+function substituteRollDataPaths(str, rollData, { missingAsZero = false } = {}) {
   let missingPath = false;
+  let unresolvedPath = false;
   const resolved = str.replace(FOUNDRY_DATA_REF_RX, (_, braced, bare) => {
     const path = braced ?? bare;
     const val = lookupPath(rollData, path);
+    if (val === undefined || val === null) {
+      if (missingAsZero) return "0";
+      missingPath = true;
+      unresolvedPath = true;
+      return "NaN";
+    }
     const num = toFiniteNumber(val, NaN);
     if (!Number.isFinite(num)) {
       missingPath = true;
@@ -210,21 +217,21 @@ function substituteRollDataPaths(str, rollData) {
     }
     return num < 0 ? `(${num})` : String(num);
   });
-  return { resolved, missingPath };
+  return { resolved, missingPath, unresolvedPath };
 }
 
 /**
  * Evaluate a T20 numeric or `@path` arithmetic expression deterministically without rolling dice.
  */
-export function evaluateDeterministicFormula(raw, rollData = {}) {
+export function evaluateDeterministicFormula(raw, rollData = {}, options = {}) {
   if (typeof raw === "number") {
     return Number.isFinite(raw) ? { value: raw, deterministic: true } : { value: null, deterministic: false };
   }
   const str = String(raw ?? "").trim();
   if (!str) return { value: null, deterministic: false };
 
-  const { resolved, missingPath } = substituteRollDataPaths(str, rollData);
-  if (missingPath) return { value: null, deterministic: false };
+  const { resolved, missingPath, unresolvedPath } = substituteRollDataPaths(str, rollData, options);
+  if (missingPath) return { value: null, deterministic: false, missingPath: true, unresolvedPath };
   const compact = resolved.replace(/\s+/g, " ").trim().toLowerCase();
   if (!/^[a-z0-9+\-*/().,\s]+$/.test(compact)) {
     return { value: null, deterministic: false };
@@ -256,7 +263,26 @@ function formatSignedClean(num) {
   return n > 0 ? `+${n}` : `${n}`;
 }
 
-function collectEffectChanges(ef, rollData = {}, { deferEligibility = false } = {}) {
+function checkCachedEligibility(ef, rawChange, phase, replacementData, eligibilityCache) {
+  if (typeof ef?.shouldApplyChange !== "function") return true;
+  if (!eligibilityCache) return Boolean(ef.shouldApplyChange(rawChange, { phase, replacementData }));
+  let byChange = eligibilityCache.get(ef);
+  if (!byChange) {
+    byChange = new Map();
+    eligibilityCache.set(ef, byChange);
+  }
+  let byPhase = byChange.get(rawChange);
+  if (!byPhase) {
+    byPhase = new Map();
+    byChange.set(rawChange, byPhase);
+  }
+  if (byPhase.has(phase)) return byPhase.get(phase);
+  const allowed = Boolean(ef.shouldApplyChange(rawChange, { phase, replacementData }));
+  byPhase.set(phase, allowed);
+  return allowed;
+}
+
+function collectEffectChanges(ef, rollData = {}, { deferEligibility = false, eligibilityCache = null } = {}) {
   // Foundry v14 canonical source is `system.changes`; fall back to legacy `changes` only when absent.
   // Never deduplicate identical entries within the same list (two +2 changes are both applied by Foundry).
   const rawChanges = Array.isArray(ef?.system?.changes) && ef.system.changes.length > 0
@@ -273,7 +299,7 @@ function collectEffectChanges(ef, rollData = {}, { deferEligibility = false } = 
     if (!ch?.key) continue;
     const mode = normalizeChangeMode(ch);
     const phase = typeof ch.phase === "string" && ch.phase.trim() ? ch.phase.trim().toLowerCase() : "initial";
-    if (hasEligibility && !ef.shouldApplyChange(ch, { phase, replacementData })) continue;
+    if (hasEligibility && !checkCachedEligibility(ef, ch, phase, replacementData, eligibilityCache)) continue;
     const priority = ch.priority !== null && ch.priority !== undefined && ch.priority !== "" && Number.isFinite(Number(ch.priority))
       ? Number(ch.priority)
       : (DEFAULT_MODE_PRIORITY[mode] ?? 20);
@@ -1164,7 +1190,7 @@ function formulaReferencesUnreplayedExternal(formula, mutatedPaths, phase, rollD
   return false;
 }
 
-function prepareAbilitySimulationPlan(actor, effects, rollData, sourceSystem, localize) {
+function prepareAbilitySimulationPlan(actor, effects, rollData, sourceSystem, localize, renderCache = null) {
   const system = actor?.system ?? {};
   const castAttrKey = system.attributes?.conjuracao;
   const mutatedExternalPaths = new Set();
@@ -1204,9 +1230,10 @@ function prepareAbilitySimulationPlan(actor, effects, rollData, sourceSystem, lo
     for (const ch of collectEffectChanges(ef, probeRollData, { deferEligibility: true })) {
       const parsed = parseAbilityChangeKey(ch.key);
       if (!parsed) {
-        if (hasEligibility) {
+        if (hasEligibility && ch.phase === "initial") {
           const extRepl = hasReplacement ? ef.getReplacementData(probeRollData) : probeRollData;
-          if (!ef.shouldApplyChange(ch.rawChange, { phase: ch.phase, replacementData: extRepl })) continue;
+          const eligCache = renderCache ? (renderCache._extEligCache ??= new Map()) : null;
+          if (!checkCachedEligibility(ef, ch.rawChange, ch.phase, extRepl, eligCache)) continue;
         }
         if (ch.key.startsWith("system.")) {
           const stripped = ch.key.slice("system.".length);
@@ -1246,6 +1273,7 @@ function prepareAbilitySimulationPlan(actor, effects, rollData, sourceSystem, lo
 
   return {
     rollData,
+    probeRollData,
     sourceSystem,
     castAttrKey,
     mutatedExternalPaths,
@@ -1584,17 +1612,37 @@ function simulateAllAbilitiesPass(
   }
 
   // Phase 2: prepareAtributos() adds .bonus to .value (no NumberField clamp)
+  const preBonusScalars = {};
   const preFinalScalars = {};
   const finalScalarUncertain = {};
   const finalScalarDeps = numericOnly ? null : {};
+  const preFinalRecordSnapshots = numericOnly ? null : {};
+  const preFinalUpstreamTempSnapshots = numericOnly ? null : {};
   for (const k of ABILITY_KEYS) {
     const st = state[k];
+    preBonusScalars[k] = st.cur.value;
     st.cur.value = zeroNoise(st.cur.value + st.cur.bonus);
     st.uncertain.value = st.uncertain.value || st.uncertain.bonus;
     if (!numericOnly) {
       for (const d of st.deps.bonus) st.deps.value.add(d);
       for (const d of st.directAdditive.bonus) st.directAdditive.value.add(d);
       finalScalarDeps[k] = new Set(st.deps.value);
+      const ownPreRecs = [...st.bonusRecords, ...st.initValRecords];
+      const ownPreSet = new Set(ownPreRecs);
+      preFinalRecordSnapshots[k] = ownPreRecs
+        .filter((r) => finalScalarDeps[k].has(r))
+        .map((r) => ({
+          label: r.efName,
+          kind: r.kind,
+          numeric: r.numeric,
+          delta: r.delta,
+          valueText: r.valueText,
+          uncertain: Boolean(r.uncertain),
+          isTemporary: Boolean(r.isTemp),
+        }));
+      preFinalUpstreamTempSnapshots[k] = [...finalScalarDeps[k]]
+        .filter((r) => !ownPreSet.has(r) && r.isTemp && r.efName && (r.kind === "override-value" || r.delta !== 0))
+        .map((r) => r.efName);
     }
     liveAtributos[k].value = st.cur.value;
     preFinalScalars[k] = st.cur.value;
@@ -1611,7 +1659,12 @@ function simulateAllAbilitiesPass(
   if (numericOnly) {
     const compact = {};
     for (const k of ABILITY_KEYS) {
-      compact[k] = { endVal: state[k].cur.value, uncertain: state[k].uncertain.value };
+      compact[k] = {
+        preFinalVal: preFinalScalars[k],
+        preFinalUncertain: finalScalarUncertain[k],
+        endVal: state[k].cur.value,
+        uncertain: state[k].uncertain.value,
+      };
     }
     return compact;
   }
@@ -1657,10 +1710,16 @@ function simulateAllAbilitiesPass(
       records: effectRecords,
       shadowTempRecords: st.shadowTempRecords,
       upstreamTempRecords,
+      preBonusVal: preBonusScalars[k],
+      preFinalVal: preFinalScalars[k],
+      preFinalUncertain: finalScalarUncertain[k],
+      preFinalRecords: preFinalRecordSnapshots[k],
+      preFinalUpstreamTempLabels: preFinalUpstreamTempSnapshots[k],
       endVal: st.cur.value,
       uncertain: st.uncertain.value,
     };
   }
+  results._meta = { preBonusScalars, preFinalScalars, finalRollData };
   return results;
 }
 
@@ -2241,7 +2300,7 @@ function getAbilitySimulationContext(ctx) {
   const cache = options?._renderCache;
   if (cache?.abilitySim) return cache.abilitySim;
 
-  const plan = prepareAbilitySimulationPlan(actor, effects, rollData, sourceSystem, localize);
+  const plan = prepareAbilitySimulationPlan(actor, effects, rollData, sourceSystem, localize, cache);
   const full = simulateAllAbilitiesPass(plan, { excludeTemporary: false });
   const withoutTemp = simulateAllAbilitiesPass(plan, { excludeTemporary: true, numericOnly: true });
 
@@ -2900,6 +2959,2360 @@ export const ABILITY_DESCRIPTORS = Object.freeze(
   Object.fromEntries(ABILITY_KEYS.map((k) => [k, createAbilityDescriptor(k)])),
 );
 
+const SAVE_SKILL_SET = new Set(["fort", "refl", "vont"]);
+const ATTACK_SKILL_SET = new Set(["luta", "pont"]);
+const T20_SIZE_MODIFIERS = Object.freeze({
+  min: 5,
+  peq: 2,
+  med: 0,
+  gra: -2,
+  eno: -5,
+  col: -10,
+});
+
+function withEffectReplacementData(baseRollData, ef) {
+  if (typeof ef?.getReplacementData !== "function") return baseRollData;
+  try {
+    const extra = ef.getReplacementData(baseRollData);
+    if (extra && typeof extra === "object") {
+      return { ...baseRollData, ...extra };
+    }
+  } catch {
+    // Fall back to base rollData if custom replacement hook throws
+  }
+  return baseRollData;
+}
+
+function sortOpsByPriority(ops) {
+  return [...ops].sort((a, b) => (a.priority - b.priority) || (a.order - b.order));
+}
+
+function replayPenaltyField(sourceVal, ops, evalRollDataBase, localize) {
+  let cur = -Math.abs(toFiniteNumber(sourceVal, 0));
+  const records = [];
+  let uncertain = false;
+  let hadOverride = false;
+
+  for (const op of sortOpsByPriority(ops)) {
+    const rd = withEffectReplacementData(evalRollDataBase, op.ef);
+    const ev = evaluateDeterministicFormula(op.ch.value, rd);
+    if (!ev.deterministic) {
+      uncertain = true;
+      records.push({
+        entry: {
+          label: op.efName,
+          detail: `${localize("PARAGON.Breakdown.ArmorPenalty")} · ${localize("PARAGON.Breakdown.NonDeterministic")}`,
+          valueText: String(op.ch.value ?? "").trim() || "—",
+          numeric: null,
+          kind: "note",
+          isTemporary: op.isTemp,
+          isCondition: op.isCond,
+          superseded: false,
+        },
+        isTemp: op.isTemp,
+        delta: 0,
+        indeterminate: op.isTemp,
+        superseded: false,
+      });
+      continue;
+    }
+
+    const castVal = -Math.abs(ev.value);
+    const prev = cur;
+    let next = cur;
+    if (op.ch.mode === "add") next = zeroNoise(cur + castVal);
+    else if (op.ch.mode === "subtract") next = zeroNoise(cur - castVal);
+    else if (op.ch.mode === "override") {
+      next = castVal;
+      hadOverride = true;
+      for (const r of records) {
+        r.superseded = true;
+        r.entry.superseded = true;
+        r.entry.numeric = null;
+        r.entry.detail = localize("PARAGON.Breakdown.Superseded");
+      }
+    } else if (op.ch.mode === "multiply") next = zeroNoise(cur * castVal);
+    else if (op.ch.mode === "upgrade") next = Math.max(cur, castVal);
+    else if (op.ch.mode === "downgrade") next = Math.min(cur, castVal);
+    else {
+      uncertain = true;
+      continue;
+    }
+
+    // Foundry v14 DataField.applyChange calls this.clean(updated) -> _cast(updated) only when updated !== current;
+    // T20 PenaltyField._cast returns -Math.abs(Number(value)), flipping positive arithmetic results negative.
+    if (next !== prev) next = -Math.abs(next);
+    const delta = zeroNoise(next - prev);
+    cur = next;
+
+    if (op.ch.mode === "override") {
+      records.push({
+        entry: {
+          label: op.efName,
+          detail: localize("PARAGON.Breakdown.ArmorPenalty"),
+          valueText: `=${next}`,
+          numeric: next,
+          kind: "additive",
+          isTemporary: op.isTemp,
+          isCondition: op.isCond,
+          superseded: false,
+        },
+        isTemp: op.isTemp,
+        delta,
+        indeterminate: false,
+        superseded: false,
+      });
+    } else if (delta !== 0) {
+      records.push({
+        entry: {
+          label: op.efName,
+          detail: localize("PARAGON.Breakdown.ArmorPenalty"),
+          valueText: formatSigned(delta),
+          numeric: delta,
+          kind: "additive",
+          isTemporary: op.isTemp,
+          isCondition: op.isCond,
+          superseded: false,
+        },
+        isTemp: op.isTemp,
+        delta,
+        indeterminate: false,
+        superseded: false,
+      });
+    }
+  }
+
+  return { value: cur, records, uncertain, hadOverride };
+}
+
+function setSkillFieldInRollData(rdBase, skillKey, field, val) {
+  if (!rdBase || rdBase.pericias?.[skillKey]?.[field] === val) return rdBase;
+  return {
+    ...rdBase,
+    pericias: {
+      ...(rdBase.pericias ?? {}),
+      [skillKey]: { ...(rdBase.pericias?.[skillKey] ?? {}), [field]: val },
+    },
+  };
+}
+
+function replayNumericSkillField(
+  startVal,
+  ops,
+  evalRollDataBase,
+  localize,
+  { detailPrefix = "", min = null, selfRefSkillKey = null, selfRefField = "value", peerFields = null } = {},
+) {
+  let cur = toFiniteNumber(startVal, 0);
+  const records = [];
+  let uncertain = false;
+  let selfTainted = false;
+  let hadOverride = false;
+  let stepRdBase = evalRollDataBase;
+
+  if (selfRefSkillKey && stepRdBase) {
+    stepRdBase = setSkillFieldInRollData(stepRdBase, selfRefSkillKey, selfRefField, cur);
+  }
+
+  // Interleave peer field ops in shared Foundry priority order when cross-field references exist
+  const peerState = new Map();
+  let combinedOps;
+  if (peerFields && peerFields.length > 0) {
+    combinedOps = ops.map((op) => ({ ...op, _peerId: null }));
+    for (let i = 0; i < peerFields.length; i++) {
+      const pf = peerFields[i];
+      const pCur = toFiniteNumber(pf.startVal, 0);
+      peerState.set(i, { cur: pCur, skillKey: pf.skillKey, field: pf.field, min: pf.min ?? null });
+      if (stepRdBase) {
+        stepRdBase = setSkillFieldInRollData(stepRdBase, pf.skillKey, pf.field, pCur);
+      }
+      for (const pop of pf.ops) {
+        combinedOps.push({ ...pop, _peerId: i });
+      }
+    }
+    combinedOps = sortOpsByPriority(combinedOps);
+  } else {
+    combinedOps = sortOpsByPriority(ops);
+  }
+
+  for (const op of combinedOps) {
+    const isPeer = op._peerId !== null && op._peerId !== undefined;
+    const rd = withEffectReplacementData(stepRdBase, op.ef);
+    const ev = evaluateDeterministicFormula(op.ch.value, rd);
+    if (!ev.deterministic) {
+      if (ev.unresolvedPath) {
+        // Foundry skips numeric AE changes whose @path is genuinely undefined/null (even if dice are present)
+        continue;
+      }
+      if (isPeer) {
+        // Mark only this peer field as tainted (NaN in rollData); consumers reading it later become uncertain
+        const ps = peerState.get(op._peerId);
+        ps.cur = NaN;
+        if (stepRdBase) {
+          stepRdBase = setSkillFieldInRollData(stepRdBase, ps.skillKey, ps.field, NaN);
+        }
+        continue;
+      }
+      uncertain = true;
+      selfTainted = true;
+      if (selfRefSkillKey && stepRdBase) {
+        stepRdBase = setSkillFieldInRollData(stepRdBase, selfRefSkillKey, selfRefField, NaN);
+      }
+      records.push({
+        entry: {
+          label: op.efName,
+          detail: detailPrefix
+            ? `${detailPrefix} · ${localize("PARAGON.Breakdown.NonDeterministic")}`
+            : localize("PARAGON.Breakdown.NonDeterministic"),
+          valueText: String(op.ch.value ?? "").trim() || "—",
+          numeric: null,
+          kind: "note",
+          isTemporary: op.isTemp,
+          isCondition: op.isCond,
+          superseded: false,
+        },
+        isTemp: op.isTemp,
+        delta: 0,
+        indeterminate: op.isTemp,
+        superseded: false,
+      });
+      continue;
+    }
+
+    const val = ev.value;
+    if (isPeer) {
+      const ps = peerState.get(op._peerId);
+      const prev = ps.cur;
+      if (!Number.isFinite(prev) && op.ch.mode !== "override") continue;
+      let next = prev;
+      if (op.ch.mode === "add") next = zeroNoise(prev + val);
+      else if (op.ch.mode === "subtract") next = zeroNoise(prev - val);
+      else if (op.ch.mode === "override") next = zeroNoise(val);
+      else if (op.ch.mode === "multiply") next = zeroNoise(prev * val);
+      else if (op.ch.mode === "upgrade") next = Math.max(prev, val);
+      else if (op.ch.mode === "downgrade") next = Math.min(prev, val);
+      else {
+        ps.cur = NaN;
+        if (stepRdBase) {
+          stepRdBase = setSkillFieldInRollData(stepRdBase, ps.skillKey, ps.field, NaN);
+        }
+        continue;
+      }
+      if (ps.min !== null && next !== prev) next = Math.max(next, ps.min);
+      ps.cur = next;
+      if (stepRdBase) {
+        stepRdBase = setSkillFieldInRollData(stepRdBase, ps.skillKey, ps.field, next);
+      }
+      continue;
+    }
+
+    const prev = cur;
+    let next = cur;
+    if (op.ch.mode === "add") next = zeroNoise(cur + val);
+    else if (op.ch.mode === "subtract") next = zeroNoise(cur - val);
+    else if (op.ch.mode === "override") {
+      next = zeroNoise(val);
+      hadOverride = true;
+      for (const r of records) {
+        r.superseded = true;
+        r.entry.superseded = true;
+        r.entry.numeric = null;
+        r.entry.detail = localize("PARAGON.Breakdown.Superseded");
+      }
+    } else if (op.ch.mode === "multiply") next = zeroNoise(cur * val);
+    else if (op.ch.mode === "upgrade") next = Math.max(cur, val);
+    else if (op.ch.mode === "downgrade") next = Math.min(cur, val);
+    else {
+      uncertain = true;
+      continue;
+    }
+
+    if (min !== null && next !== prev) next = Math.max(next, min);
+    const delta = zeroNoise(next - prev);
+    cur = next;
+    if (op.ch.mode === "override") {
+      selfTainted = false;
+      uncertain = false;
+    }
+    if (selfRefSkillKey && stepRdBase && !selfTainted) {
+      stepRdBase = setSkillFieldInRollData(stepRdBase, selfRefSkillKey, selfRefField, cur);
+    }
+
+    if (op.ch.mode === "override") {
+      records.push({
+        entry: {
+          label: op.efName,
+          detail: detailPrefix || undefined,
+          valueText: `=${formatSigned(next)}`,
+          numeric: next,
+          kind: "additive",
+          isTemporary: op.isTemp,
+          isCondition: op.isCond,
+          superseded: false,
+        },
+        ef: op.ef,
+        isTemp: op.isTemp,
+        delta,
+        indeterminate: false,
+        superseded: false,
+      });
+    } else if (delta !== 0 || op.ch.mode === "multiply" || op.ch.mode === "upgrade" || op.ch.mode === "downgrade") {
+      if (delta !== 0) {
+        records.push({
+          entry: {
+            label: op.efName,
+            detail: detailPrefix || undefined,
+            valueText: formatSigned(delta),
+            numeric: delta,
+            kind: "additive",
+            isTemporary: op.isTemp,
+            isCondition: op.isCond,
+            superseded: false,
+          },
+          ef: op.ef,
+          isTemp: op.isTemp,
+          delta,
+          indeterminate: false,
+          superseded: false,
+        });
+      }
+    }
+  }
+
+  return { value: cur, records, uncertain, hadOverride };
+}
+
+const PEER_SKILL_FIELD_REF_RX = /@\{?pericias\.([a-z0-9_]+)\.(value|condi)\}?/gi;
+
+function computePeerSkillPreFinal(actor, peerKey, skillSim, localize, keep, simCtx = null) {
+  const peerSkill = actor?.system?.pericias?.[peerKey];
+  if (!peerSkill) return 0;
+  const peerSource = actor?._source?.system?.pericias?.[peerKey] ?? {};
+  const { opsByKey, probeRollData, preFinalRollData, preFinalGlobalPools } = skillSim;
+  const filterOp = typeof keep === "function" ? keep : () => true;
+  const evalRd = simCtx?.simPreFinalRd ?? preFinalRollData;
+
+  const halfLevel = Number.isFinite(Number(peerSkill.meionivel))
+    ? Number(peerSkill.meionivel)
+    : Math.floor(toFiniteNumber(actor?.system?.attributes?.nivel?.value, 0) / 2);
+
+  const trainedOps = (opsByKey.get(`system.pericias.${peerKey}.treinado`) ?? []).filter((o) => o.ch.phase !== "final" && filterOp(o));
+  const isTrained = trainedOps.length > 0
+    ? replayBooleanField(Boolean(peerSource.treinado ?? peerSkill.treinado), trainedOps, probeRollData).value
+    : Boolean(peerSource.treinado ?? peerSkill.treinado);
+  const treinoVal = isTrained
+    ? (typeof keep === "function"
+      ? replayNumericSkillField(skillSim.treinoBase, skillSim.treinoInitOps.filter(filterOp), probeRollData, localize).value
+      : skillSim.treinoReplay.value)
+    : 0;
+
+  const attrOps = (opsByKey.get(`system.pericias.${peerKey}.atributo`) ?? []).filter((o) => o.ch.phase !== "final" && filterOp(o));
+  const rawAttrKey = attrOps.length > 0
+    ? replayStringField(peerSource.atributo || peerSkill.atributo || "for", attrOps, probeRollData).value
+    : (peerSource.atributo || peerSkill.atributo || "for");
+  const attrKey = ABILITY_SET.has(rawAttrKey) ? rawAttrKey : "for";
+  const attrVal = simCtx?.simPreFinalRd && simCtx.simPreFinalRd[attrKey] !== undefined
+    ? toFiniteNumber(simCtx.simPreFinalRd[attrKey], 0)
+    : toFiniteNumber(skillSim.preFinalScalars?.[attrKey] ?? actor?.system?.atributos?.[attrKey]?.value, 0);
+
+  const outrosOps = (opsByKey.get(`system.pericias.${peerKey}.outros`) ?? []).filter((o) => o.ch.phase !== "final" && filterOp(o));
+  const outrosVal = replayNumericSkillField(toFiniteNumber(peerSource.outros, 0), outrosOps, probeRollData, localize).value;
+
+  const pdaToggleOps = (opsByKey.get(`system.pericias.${peerKey}.pda`) ?? []).filter((o) => o.ch.phase !== "final" && filterOp(o));
+  const peerUsesPda = pdaToggleOps.length > 0
+    ? replayBooleanField(Boolean(peerSource.pda ?? peerSkill.pda), pdaToggleOps, probeRollData).value
+    : Boolean(peerSource.pda ?? peerSkill.pda);
+  const pdaVal = peerUsesPda
+    ? -Math.abs(toFiniteNumber(simCtx?.simPostEquipPda ?? simCtx?.simPreFinalRd?.pda ?? skillSim.postEquipPda, 0))
+    : 0;
+
+  const sizeToggleOps = (opsByKey.get(`system.pericias.${peerKey}.size`) ?? []).filter((o) => o.ch.phase !== "final" && filterOp(o));
+  const peerUsesSize = sizeToggleOps.length > 0
+    ? replayBooleanField(Boolean(peerSource.size ?? peerSkill.size), sizeToggleOps, probeRollData).value
+    : Boolean(peerSource.size ?? peerSkill.size);
+  const sizeVal = peerUsesSize
+    ? toFiniteNumber(simCtx?.simSizeMod ?? skillSim.sizeReplay?.mod ?? skillSim.initialSizeMod, 0)
+    : 0;
+
+  let globalSum = 0;
+  if (simCtx?.evalPool) {
+    globalSum += simCtx.evalPool("geral");
+    const resPool = SAVE_SKILL_SET.has(peerKey) ? simCtx.evalPoolRes() : null;
+    if (resPool && resPool.count > 0) {
+      globalSum += resPool.sum;
+    } else if (ATTACK_SKILL_SET.has(peerKey)) {
+      globalSum += simCtx.evalPool("ataque");
+    } else {
+      globalSum += simCtx.evalPool("semataque");
+    }
+    if (preFinalGlobalPools.atr[attrKey]) globalSum += simCtx.evalPool("atr", attrKey);
+  } else {
+    globalSum = preFinalGlobalPools.geral.sum;
+    if (SAVE_SKILL_SET.has(peerKey) && preFinalGlobalPools.resistencia.count > 0) {
+      globalSum += preFinalGlobalPools.resistencia.sum;
+    } else if (ATTACK_SKILL_SET.has(peerKey)) {
+      globalSum += preFinalGlobalPools.ataque.sum;
+    } else {
+      globalSum += preFinalGlobalPools.semataque.sum;
+    }
+    if (preFinalGlobalPools.atr[attrKey]) globalSum += preFinalGlobalPools.atr[attrKey].sum;
+  }
+
+  const bonusOps = [
+    ...(opsByKey.get(`system.pericias.${peerKey}.bonus`) ?? []),
+    ...(opsByKey.get("system.pericias.*.bonus") ?? []),
+  ].filter((o) => o.ch.phase !== "final" && filterOp(o));
+  const bonusItems = replaySkillBonusArray(peerSource.bonus, bonusOps, probeRollData, peerSkill.bonus, Boolean(keep));
+  let bonusSum = 0;
+  for (const it of bonusItems) {
+    const rd = it.op ? withEffectReplacementData(evalRd, it.op.ef) : evalRd;
+    const ev = evaluateDeterministicFormula(it.term, rd, { missingAsZero: true });
+    if (ev.deterministic) bonusSum += ev.value;
+  }
+
+  const condiOps = [
+    ...(opsByKey.get(`system.pericias.${peerKey}.condi`) ?? []),
+    ...(opsByKey.get("system.pericias.*.condi") ?? []),
+  ].filter((o) => o.ch.phase !== "final" && filterOp(o));
+  const condiVal = replayNumericSkillField(toFiniteNumber(peerSource.condi, 0), condiOps, probeRollData, localize).value;
+
+  return Math.trunc(zeroNoise(halfLevel + treinoVal + attrVal + outrosVal + pdaVal + sizeVal + globalSum + bonusSum + condiVal));
+}
+
+function collectFinalPeerFields(actor, selfSkillKey, selfField, finalOps, skillSim, localize, ownCondiPreFinal, keep, simCtx = null) {
+  if (!finalOps || finalOps.length === 0) return null;
+  const { opsByKey, probeRollData } = skillSim;
+  const filterOp = typeof keep === "function" ? keep : () => true;
+  const visited = new Set([`${selfSkillKey}.${selfField}`]);
+  const queue = [...finalOps];
+  const peerFields = [];
+
+  while (queue.length > 0) {
+    const op = queue.shift();
+    const raw = String(op.ch?.value ?? "");
+    if (!raw.includes("pericias.")) continue;
+    PEER_SKILL_FIELD_REF_RX.lastIndex = 0;
+    let m;
+    while ((m = PEER_SKILL_FIELD_REF_RX.exec(raw)) !== null) {
+      const k = m[1];
+      const field = m[2];
+      const id = `${k}.${field}`;
+      if (visited.has(id)) continue;
+      visited.add(id);
+      // Never seed nonexistent skills — leave absent paths unresolved so Foundry skips the change
+      if (!actor?.system?.pericias?.[k]) continue;
+
+      let allPeerFinalOps;
+      if (field === "condi") {
+        allPeerFinalOps = [
+          ...(opsByKey.get(`system.pericias.${k}.condi`) ?? []),
+          ...(opsByKey.get("system.pericias.*.condi") ?? []),
+        ].filter((o) => o.ch.phase === "final");
+      } else {
+        allPeerFinalOps = (opsByKey.get(`system.pericias.${k}.value`) ?? [])
+          .filter((o) => o.ch.phase === "final");
+      }
+      const isCounterfactual = typeof keep === "function";
+      // In live mode, skip peers that have no final ops (rollData already holds their final value).
+      // In counterfactual mode, always seed referenced peers so excluded effects don't leak live values.
+      if (allPeerFinalOps.length === 0 && !isCounterfactual) continue;
+      const peerFinalOps = isCounterfactual ? allPeerFinalOps.filter(filterOp) : allPeerFinalOps;
+
+      let startVal;
+      if (field === "condi") {
+        if (k === selfSkillKey) {
+          startVal = ownCondiPreFinal;
+        } else {
+          const peerSource = actor?._source?.system?.pericias?.[k] ?? {};
+          const peerCondiInitOps = [
+            ...(opsByKey.get(`system.pericias.${k}.condi`) ?? []),
+            ...(opsByKey.get("system.pericias.*.condi") ?? []),
+          ].filter((o) => o.ch.phase !== "final" && filterOp(o));
+          startVal = replayNumericSkillField(toFiniteNumber(peerSource.condi, 0), peerCondiInitOps, probeRollData, localize).value;
+        }
+      } else {
+        startVal = computePeerSkillPreFinal(actor, k, skillSim, localize, keep, simCtx);
+      }
+
+      peerFields.push({
+        skillKey: k,
+        field,
+        startVal,
+        ops: peerFinalOps,
+        min: field === "value" ? 0 : null,
+      });
+      for (const pop of peerFinalOps) queue.push(pop);
+    }
+  }
+
+  return peerFields.length > 0 ? peerFields : null;
+}
+
+function substituteNativeStringRefs(rawStr, rollData) {
+  let missingPath = false;
+  const resolved = String(rawStr ?? "").replace(FOUNDRY_DATA_REF_RX, (match, braced, bare) => {
+    const path = braced ?? bare;
+    const val = lookupPath(rollData, path);
+    if (val === undefined || val === null) {
+      missingPath = true;
+      return match;
+    }
+    return String(val);
+  });
+  return { resolved, missingPath };
+}
+
+function replayBooleanField(sourceBool, ops, evalRollDataBase) {
+  let cur = Boolean(sourceBool);
+  let lastToggleOp = null;
+  for (const op of sortOpsByPriority(ops)) {
+    const raw = op.ch.value;
+    let castBool;
+    if (typeof raw === "string") {
+      // Foundry v14 DataField._castChangeDelta substitutes @refs as native strings (skipping if unresolved),
+      // then BooleanField._cast returns `value === "true"` (exact match).
+      const rd = withEffectReplacementData(evalRollDataBase, op.ef);
+      const sub = substituteNativeStringRefs(raw, rd);
+      if (sub.missingPath) continue;
+      castBool = sub.resolved === "true";
+    } else {
+      castBool = Boolean(raw);
+    }
+    let next = cur;
+    if (op.ch.mode === "override") next = castBool;
+    else if (op.ch.mode === "add" || op.ch.mode === "upgrade") next = cur || castBool;
+    else if (op.ch.mode === "subtract") next = cur !== castBool;
+    else if (op.ch.mode === "multiply" || op.ch.mode === "downgrade") next = cur && castBool;
+    if (next !== cur) lastToggleOp = op;
+    cur = next;
+  }
+  return { value: cur, lastToggleOp };
+}
+
+function replayStringField(sourceStr, ops, evalRollDataBase) {
+  let cur = String(sourceStr ?? "");
+  let lastOp = null;
+  for (const op of sortOpsByPriority(ops)) {
+    const raw = op.ch.value;
+    const rd = withEffectReplacementData(evalRollDataBase, op.ef);
+    const sub = substituteNativeStringRefs(String(raw ?? ""), rd);
+    if (sub.missingPath) continue;
+    const val = sub.resolved.trim();
+    let next = cur;
+    if (op.ch.mode === "override") next = val;
+    else if (op.ch.mode === "add") next = cur + val;
+    if (next !== cur) lastOp = op;
+    cur = next;
+  }
+  return { value: cur, lastOp };
+}
+
+function replaySkillBonusArray(sourceArr, initOps, probeRollData, finalArr, hasFinalOps) {
+  const items = (Array.isArray(sourceArr) ? sourceArr : [])
+    .map((s) => String(s ?? "").trim())
+    .filter(Boolean)
+    .map((term) => ({ term, op: null }));
+
+  for (const op of sortOpsByPriority(initOps)) {
+    const rd = withEffectReplacementData(probeRollData, op.ef);
+    const rawStr = String(op.ch.value ?? "").trim();
+    if (!rawStr) continue;
+    const sub = substituteNativeStringRefs(rawStr, rd);
+    if (sub.missingPath) continue;
+    const term = sub.resolved.trim();
+    if (!term) continue;
+    if (op.ch.mode === "add") {
+      items.push({ term, op });
+    } else if (op.ch.mode === "subtract") {
+      const idx = items.findIndex((it) => it.term === term);
+      if (idx !== -1) items.splice(idx, 1);
+    } else if (op.ch.mode === "override") {
+      items.length = 0;
+      items.push({ term, op });
+    }
+  }
+
+  // If no final-phase ops mutated the array, preserve any extra terms present in actor's prepared array
+  // that did not come from _source or initial AEs (e.g. system-injected bonuses or test fixtures).
+  if (!hasFinalOps && Array.isArray(finalArr)) {
+    const remaining = items.map((it) => it.term);
+    for (const raw of finalArr) {
+      const s = String(raw ?? "").trim();
+      if (!s) continue;
+      const idx = remaining.indexOf(s);
+      if (idx !== -1) {
+        remaining.splice(idx, 1);
+      } else {
+        items.push({ term: s, op: null });
+      }
+    }
+  }
+
+  return items;
+}
+
+function getSkillSimCache(ctx) {
+  const { actor, settings, rollData, sourceSystem, effects, localize, options } = ctx;
+  const cache = options?._renderCache;
+  if (cache?.skillSim) return cache.skillSim;
+
+  const abilitySim = getAbilitySimulationContext(ctx);
+  const meta = abilitySim.full._meta ?? {};
+  const castAttrKey = ABILITY_SET.has(String(actor?.system?.attributes?.conjuracao ?? "").trim())
+    ? String(actor.system.attributes.conjuracao).trim()
+    : "";
+
+  const preBonusScalars = meta.preBonusScalars ?? {};
+  const preFinalScalars = meta.preFinalScalars ?? {};
+  const liveAtributos = {};
+  for (const k of ABILITY_KEYS) {
+    liveAtributos[k] = { ...(actor?.system?.atributos?.[k] ?? {}), value: preFinalScalars[k] ?? toFiniteNumber(actor?.system?.atributos?.[k]?.value, 0) };
+  }
+  const preBonusAtributos = {};
+  for (const k of ABILITY_KEYS) {
+    preBonusAtributos[k] = { ...(actor?.system?.atributos?.[k] ?? {}), value: preBonusScalars[k] ?? toFiniteNumber(actor?.system?.atributos?.[k]?.value, 0) };
+  }
+
+  const rawProbeRollData = abilitySim.plan?.probeRollData ?? rollData;
+  const nivelForTreino = toFiniteNumber(actor?.system?.attributes?.nivel?.value, 0);
+  const levelDerivedTreino = nivelForTreino >= 15 ? 6 : nivelForTreino >= 7 ? 4 : 2;
+  const withTreinoRollData = (rd, treinoVal) => ({
+    ...rd,
+    treino: treinoVal,
+    attributes: rd?.attributes ? { ...rd.attributes, treino: treinoVal } : { treino: treinoVal },
+  });
+
+  // Preliminary probe with level-derived treino & base size if any AE mutates them (prevents final override leaks)
+  const hasAnyTreinoOp = effects.some((ef) =>
+    collectEffectChanges(ef, rawProbeRollData, { deferEligibility: true }).some((ch) => ch.key === "system.attributes.treino"),
+  );
+  const hasAnySizeOp = effects.some((ef) =>
+    collectEffectChanges(ef, rawProbeRollData, { deferEligibility: true }).some((ch) => ch.key === "system.tracos.tamanho"),
+  );
+  const sizeModMap = globalThis.CONFIG?.T20?.sizeModifiers ?? T20_SIZE_MODIFIERS;
+  const sizeKeyToMod = (k) => toFiniteNumber(sizeModMap?.[k], 0);
+  const sizeSourceKey = sourceSystem?.tracos?.tamanho ?? actor?.system?.tracos?.tamanho ?? "med";
+  const baseSizeMod = sizeKeyToMod(sizeSourceKey);
+  const treinoBase = hasAnyTreinoOp
+    ? levelDerivedTreino
+    : toFiniteNumber(actor?.system?.attributes?.treino, toFiniteNumber(rollData?.treino, levelDerivedTreino));
+  let probeRollData = hasAnyTreinoOp ? withTreinoRollData(rawProbeRollData, treinoBase) : rawProbeRollData;
+  if (hasAnySizeOp) {
+    probeRollData = { ...probeRollData, tamanho: baseSizeMod };
+  }
+
+  const basePreBonusRollData = buildPhaseRollData(rollData, preBonusScalars, preBonusAtributos, castAttrKey);
+  const rawBasePreFinalRollData = buildPhaseRollData(rollData, preFinalScalars, liveAtributos, castAttrKey);
+  // T20 1.6.7 refreshes individual ability scalars before prepareSkill, but leaves @atributoChave at its pre-bonus
+  // value until the next getRollData() call (final-phase AEs).
+  const basePreFinalRollData = (castAttrKey && preBonusScalars[castAttrKey] !== rawBasePreFinalRollData?.atributoChave)
+    ? { ...rawBasePreFinalRollData, atributoChave: preBonusScalars[castAttrKey] }
+    : rawBasePreFinalRollData;
+
+  // Single pass over all Active Effects (phase-accurate eligibility, 1 shouldApplyChange call per (change, phase) per render)
+  const opsByKey = new Map();
+  const pushOp = (k, op) => {
+    let arr = opsByKey.get(k);
+    if (!arr) {
+      arr = [];
+      opsByKey.set(k, arr);
+    }
+    arr.push(op);
+  };
+
+  const eligCache = cache ? (cache._extEligCache ??= new Map()) : null;
+  let order = 0;
+  for (const ef of effects) {
+    const isTemp = isEffectTemporary(ef);
+    const isCond = isEffectCondition(ef);
+    const efName = ef.name || localize("PARAGON.Breakdown.EffectFallback");
+    const hasEligibility = typeof ef?.shouldApplyChange === "function";
+    for (const ch of collectEffectChanges(ef, probeRollData, { deferEligibility: true })) {
+      const k = ch.key;
+      if (
+        k.startsWith("system.pericias.")
+        || k.startsWith("system.modificadores.pericias.")
+        || k === "system.attributes.defesa.pda"
+        || k === "system.tracos.tamanho"
+        || k === "system.attributes.treino"
+      ) {
+        if (hasEligibility) {
+          const phaseBase = ch.phase === "final" ? basePreFinalRollData : probeRollData;
+          const phaseRepl = withEffectReplacementData(phaseBase, ef);
+          if (!checkCachedEligibility(ef, ch.rawChange, ch.phase, phaseRepl, eligCache)) continue;
+        }
+        const priority = Number.isFinite(Number(ch.priority)) ? Number(ch.priority) : defaultPriorityForMode(ch.mode);
+        pushOp(k, { ef, efName, isTemp, isCond, ch, priority, order: order++ });
+      }
+    }
+  }
+
+  // Equipment + PenaltyField PDA computed once per render (initial-phase AEs evaluate against probeRollData)
+  const equipItems = getActorItemsByType(actor, "equipamento")
+    .filter((item) => isEquipmentItemEquipped(item, settings.equipmentSlots));
+  const armorItem = equipItems.find((i) => ["leve", "pesada"].includes(i.system?.tipo)) ?? null;
+  const shieldItem = equipItems.find((i) => i.system?.tipo === "escudo") ?? null;
+  const accessoryItems = equipItems.filter((i) => !["leve", "pesada", "escudo"].includes(i.system?.tipo));
+
+  const pdaInitialOps = (opsByKey.get("system.attributes.defesa.pda") ?? []).filter((op) => op.ch.phase !== "final");
+  const pdaSource = toFiniteNumber(sourceSystem?.attributes?.defesa?.pda, 0);
+  const pdaReplay = replayPenaltyField(pdaSource, pdaInitialOps, probeRollData, localize);
+  const pdaItemsPenalty = zeroNoise(
+    (armorItem ? toFiniteNumber(armorItem.system?.armadura?.penalidade, 0) : 0)
+    + (shieldItem ? toFiniteNumber(shieldItem.system?.armadura?.penalidade, 0) : 0)
+    + accessoryItems.reduce((acc, it) => acc + toFiniteNumber(it.system?.armadura?.penalidade, 0), 0),
+  );
+  const preEquipPda = pdaReplay.value;
+  const postEquipPda = zeroNoise(preEquipPda + pdaItemsPenalty);
+
+  // Training bonus (attributes.treino) base from level + initial-phase AEs (final-phase treino does not affect prepareSkill)
+  const treinoInitOps = (opsByKey.get("system.attributes.treino") ?? []).filter((op) => op.ch.phase !== "final");
+  const treinoReplay = replayNumericSkillField(treinoBase, treinoInitOps, probeRollData, localize, {
+    detailPrefix: localize("PARAGON.Breakdown.Training"),
+  });
+  const treinoPermReplay = replayNumericSkillField(
+    treinoBase,
+    treinoInitOps.filter((o) => !o.isTemp),
+    probeRollData,
+    localize,
+    { detailPrefix: localize("PARAGON.Breakdown.Training") },
+  );
+
+  // Actor size (system.tracos.tamanho) initial-phase replay (final-phase size does not affect prepareSkill)
+  const sizeInitOps = (opsByKey.get("system.tracos.tamanho") ?? []).filter((o) => o.ch.phase !== "final");
+  const sizeReplay = replayStringField(sizeSourceKey, sizeInitOps, probeRollData);
+  const initialSizeMod = hasAnySizeOp
+    ? sizeKeyToMod(sizeReplay.value)
+    : toFiniteNumber(rollData?.tamanho, sizeKeyToMod(actor?.system?.tracos?.tamanho));
+
+  const withPdaRollData = (rd, pdaVal) => {
+    if (!rd) return rd;
+    const nestedSame = rd.attributes?.defesa?.pda === pdaVal;
+    if (rd.pda === pdaVal && nestedSame) return rd;
+    return {
+      ...rd,
+      pda: pdaVal,
+      attributes: {
+        ...(rd.attributes ?? {}),
+        defesa: {
+          ...(rd.attributes?.defesa ?? {}),
+          pda: pdaVal,
+        },
+      },
+    };
+  };
+
+  let preBonusRollData = hasAnyTreinoOp ? withTreinoRollData(basePreBonusRollData, treinoReplay.value) : basePreBonusRollData;
+  let preFinalRollData = hasAnyTreinoOp ? withTreinoRollData(basePreFinalRollData, treinoReplay.value) : basePreFinalRollData;
+  if (hasAnySizeOp) {
+    preBonusRollData = { ...preBonusRollData, tamanho: initialSizeMod };
+    preFinalRollData = { ...preFinalRollData, tamanho: initialSizeMod };
+  }
+  // T20 evaluates global skill pools before equipment PDA is applied, and atr.*/skill.bonus[] after equipment PDA
+  preBonusRollData = withPdaRollData(preBonusRollData, preEquipPda);
+  preFinalRollData = withPdaRollData(preFinalRollData, postEquipPda);
+
+  // Unified source + initial-phase reconstruction for global modificadores.pericias.* pools
+  // (shared across receipt rendering and O(1) additive counterfactuals; immune to final overrides/subtractions)
+  const globalMods = actor?.system?.modificadores?.pericias ?? {};
+  const srcGlobalMods = sourceSystem?.modificadores?.pericias ?? {};
+  const buildGlobalPoolSummary = (poolKey, srcArr, finalArr, evalRd) => {
+    const allOps = opsByKey.get(poolKey) ?? [];
+    const initOps = allOps.filter((o) => o.ch.phase !== "final");
+    const hasFinalOps = allOps.some((o) => o.ch.phase === "final");
+    const hasNonAddInitOp = initOps.some((o) => o.ch.mode !== "add");
+    const rawItems = replaySkillBonusArray(srcArr, initOps, probeRollData, finalArr, hasFinalOps);
+    let sum = 0;
+    let permSum = 0;
+    let permCount = 0;
+    let uncertain = false;
+    const tempEffectDelta = new Map();
+    const tempEffectCount = new Map();
+    const items = [];
+    for (const it of rawItems) {
+      const rd = it.op ? withEffectReplacementData(evalRd, it.op.ef) : evalRd;
+      const ev = evaluateDeterministicFormula(it.term, rd, { missingAsZero: true });
+      const val = ev.deterministic ? zeroNoise(ev.value) : null;
+      if (ev.deterministic) {
+        sum += val;
+        if (!it.op?.isTemp) permSum += val;
+      } else {
+        uncertain = true;
+      }
+      if (!it.op?.isTemp) {
+        permCount++;
+      } else {
+        tempEffectCount.set(it.op.ef, (tempEffectCount.get(it.op.ef) ?? 0) + 1);
+        if (ev.deterministic) {
+          tempEffectDelta.set(it.op.ef, zeroNoise((tempEffectDelta.get(it.op.ef) ?? 0) + val));
+        }
+      }
+      items.push({ term: it.term, op: it.op, deterministic: ev.deterministic, value: val });
+    }
+    let hasFormulaRef = false;
+    let refsTamanho = false;
+    let refsPda = false;
+    const referencedAliases = new Set();
+    const referencedPaths = new Set();
+    const scanStr = (s, recordEvalPaths = false) => {
+      if (typeof s !== "string" || !s.includes("@")) return;
+      if (recordEvalPaths) hasFormulaRef = true;
+      if (!refsTamanho && /@(?:\{tamanho\}|tamanho\b)/i.test(s)) refsTamanho = true;
+      if (!refsPda && /@(?:\{(?:pda|attributes\.defesa\.pda)\}|(?:pda|attributes\.defesa\.pda)\b)/i.test(s)) refsPda = true;
+      for (const m of s.matchAll(FOUNDRY_DATA_REF_RX)) {
+        const ref = m[1] ?? m[2];
+        if (!ref) continue;
+        if (recordEvalPaths) referencedPaths.add(ref);
+        const low = ref.toLowerCase();
+        if (low === "pericia" || low === "resistencia" || low === "semataque" || low === "ataque") {
+          referencedAliases.add(low);
+        }
+      }
+    };
+    if (Array.isArray(srcArr)) for (const t of srcArr) scanStr(t, false);
+    for (const op of initOps) scanStr(op.ch.value, false);
+    // Only post-replay evaluated terms determine whether rollData changes can affect pool evaluation
+    for (const it of rawItems) scanStr(it.term, true);
+    const srcLen = Array.isArray(srcArr) ? srcArr.length : 0;
+    const hasResidualFinalItems = rawItems.some((it, idx) => !it.op && idx >= srcLen);
+    return {
+      key: poolKey,
+      srcArr,
+      finalArr,
+      initOps,
+      hasFinalOps,
+      hasNonAddInitOp,
+      hasResidualFinalItems,
+      evalRd,
+      items,
+      sum: zeroNoise(sum),
+      count: items.length,
+      permSum: zeroNoise(permSum),
+      permCount,
+      uncertain,
+      tempEffectDelta,
+      tempEffectCount,
+      hasFormulaRef,
+      refsTamanho,
+      refsPda,
+      referencedAliases,
+      referencedPaths,
+      refsGlobalAlias: referencedAliases.size > 0,
+    };
+  };
+
+  // Evaluate global skill pools sequentially in native T20 1.6.7 order:
+  // geral (@pericia) -> semataque (@semataque) -> ataque (@ataque) -> resistencia (@resistencia)
+  // Unpublished aliases default to 0 (Foundry Roll.replaceFormulaData semantics) so arithmetic like "@ataque + 2" resolves to 2.
+  const stripUnpublishedAliases = (rd) => {
+    if (!rd || (rd.pericia === 0 && rd.semataque === 0 && rd.ataque === 0 && rd.resistencia === 0)) {
+      return rd;
+    }
+    return { ...rd, pericia: 0, semataque: 0, ataque: 0, resistencia: 0 };
+  };
+  const withAlias = (rd, alias, val) => (rd?.[alias] === val ? rd : { ...rd, [alias]: val });
+  const rdBeforeGeral = stripUnpublishedAliases(preBonusRollData);
+  const geralPool = buildGlobalPoolSummary("system.modificadores.pericias.geral", srcGlobalMods.geral, globalMods.geral, rdBeforeGeral);
+  const rdAfterGeral = withAlias(rdBeforeGeral, "pericia", geralPool.sum);
+  const semataquePool = buildGlobalPoolSummary("system.modificadores.pericias.semataque", srcGlobalMods.semataque, globalMods.semataque, rdAfterGeral);
+  const rdAfterSem = withAlias(rdAfterGeral, "semataque", semataquePool.sum);
+  const ataquePool = buildGlobalPoolSummary("system.modificadores.pericias.ataque", srcGlobalMods.ataque, globalMods.ataque, rdAfterSem);
+  const rdAfterAtk = withAlias(rdAfterSem, "ataque", ataquePool.sum);
+  const resistenciaPool = buildGlobalPoolSummary("system.modificadores.pericias.resistencia", srcGlobalMods.resistencia, globalMods.resistencia, rdAfterAtk);
+
+  // Always install phase-correct global aliases onto effectivePreFinalRollData before atr.* pools and skill.bonus[]
+  // (preserves preFinalRollData identity when all four alias values already match)
+  const aliasesDifferFromPreFinal =
+    preFinalRollData?.pericia !== geralPool.sum
+    || preFinalRollData?.semataque !== semataquePool.sum
+    || preFinalRollData?.ataque !== ataquePool.sum
+    || preFinalRollData?.resistencia !== resistenciaPool.sum;
+  const effectivePreFinalRollData = aliasesDifferFromPreFinal
+    ? {
+      ...preFinalRollData,
+      pericia: geralPool.sum,
+      semataque: semataquePool.sum,
+      ataque: ataquePool.sum,
+      resistencia: resistenciaPool.sum,
+    }
+    : preFinalRollData;
+
+  // Final-phase AEs run after prepareDerivedData, where Foundry calls getRollData() again with post-equipment PDA
+  // and post-bonus ability scalars. Re-evaluate global aliases against preFinalRollData only when pools contain @-refs.
+  const evalPoolSumWithRd = (pool, rd) => {
+    if (!pool.hasFormulaRef) return pool.sum;
+    let s = 0;
+    for (const it of pool.items) {
+      const itemRd = it.op ? withEffectReplacementData(rd, it.op.ef) : rd;
+      const ev = evaluateDeterministicFormula(it.term, itemRd, { missingAsZero: true });
+      if (ev.deterministic) s += zeroNoise(ev.value);
+    }
+    return zeroNoise(s);
+  };
+  let finalPhaseRollData = (castAttrKey && preFinalScalars[castAttrKey] !== effectivePreFinalRollData?.atributoChave)
+    ? { ...effectivePreFinalRollData, atributoChave: preFinalScalars[castAttrKey] }
+    : effectivePreFinalRollData;
+  if (geralPool.hasFormulaRef || semataquePool.hasFormulaRef || ataquePool.hasFormulaRef || resistenciaPool.hasFormulaRef) {
+    const fRd0 = stripUnpublishedAliases(finalPhaseRollData);
+    const fGeral = evalPoolSumWithRd(geralPool, fRd0);
+    const fRd1 = withAlias(fRd0, "pericia", fGeral);
+    const fSem = evalPoolSumWithRd(semataquePool, fRd1);
+    const fRd2 = withAlias(fRd1, "semataque", fSem);
+    const fAtk = evalPoolSumWithRd(ataquePool, fRd2);
+    const fRd3 = withAlias(fRd2, "ataque", fAtk);
+    const fRes = evalPoolSumWithRd(resistenciaPool, fRd3);
+    if (
+      finalPhaseRollData?.pericia !== fGeral
+      || finalPhaseRollData?.semataque !== fSem
+      || finalPhaseRollData?.ataque !== fAtk
+      || finalPhaseRollData?.resistencia !== fRes
+    ) {
+      finalPhaseRollData = {
+        ...finalPhaseRollData,
+        pericia: fGeral,
+        semataque: fSem,
+        ataque: fAtk,
+        resistencia: fRes,
+      };
+    }
+  }
+
+  const preFinalGlobalPools = {
+    geral: geralPool,
+    resistencia: resistenciaPool,
+    semataque: semataquePool,
+    ataque: ataquePool,
+    atr: Object.fromEntries(
+      ABILITY_KEYS.map((ak) => [
+        ak,
+        buildGlobalPoolSummary(`system.modificadores.pericias.atr.${ak}`, srcGlobalMods.atr?.[ak], globalMods.atr?.[ak], effectivePreFinalRollData),
+      ]),
+    ),
+  };
+
+  // Pre-evaluate wildcard system.pericias.*.bonus once per render (avoids quadratic work across 35+ skills)
+  const wildcardBonusInitOps = (opsByKey.get("system.pericias.*.bonus") ?? []).filter((o) => o.ch.phase !== "final");
+  const wildcardBonusAllAdd = wildcardBonusInitOps.every((o) => o.ch.mode === "add");
+  const wildcardBonusEvaluated = wildcardBonusAllAdd
+    ? replaySkillBonusArray([], wildcardBonusInitOps, probeRollData, null, true).map((it) => {
+      const rd = it.op ? withEffectReplacementData(effectivePreFinalRollData, it.op.ef) : effectivePreFinalRollData;
+      const ev = evaluateDeterministicFormula(it.term, rd, { missingAsZero: true });
+      return { term: it.term, op: it.op, deterministic: ev.deterministic, value: ev.deterministic ? zeroNoise(ev.value) : null };
+    })
+    : null;
+
+  // Pre-evaluate additive wildcard system.pericias.*.condi once per render (O(1) LOO across 35+ skills)
+  const wildcardCondiInitOps = (opsByKey.get("system.pericias.*.condi") ?? []).filter((o) => o.ch.phase !== "final");
+  const wildcardCondiAllAdditive = wildcardCondiInitOps.length > 0
+    && wildcardCondiInitOps.every((o) => o.ch.mode === "add" || o.ch.mode === "subtract");
+  let wildcardCondiSummary = null;
+  if (wildcardCondiAllAdditive) {
+    const replay = replayNumericSkillField(0, wildcardCondiInitOps, probeRollData, localize);
+    const tempDelta = new Map();
+    let permSum = 0;
+    for (const rec of replay.records) {
+      if (typeof rec.delta !== "number" || rec.delta === 0) continue;
+      if (rec.isTemp && rec.ef) {
+        tempDelta.set(rec.ef, zeroNoise((tempDelta.get(rec.ef) ?? 0) + rec.delta));
+      } else if (!rec.isTemp) {
+        permSum = zeroNoise(permSum + rec.delta);
+      }
+    }
+    wildcardCondiSummary = { replay, permSum, tempDelta };
+  }
+
+  const skillSim = {
+    abilitySim,
+    rollData,
+    castAttrKey,
+    preBonusScalars,
+    preFinalScalars,
+    probeRollData,
+    preBonusRollData,
+    preFinalRollData: effectivePreFinalRollData,
+    finalPhaseRollData,
+    hasAnyTreinoOp,
+    hasAnySizeOp,
+    aliasesDifferFromPreFinal,
+    stripUnpublishedAliases,
+    withPdaRollData,
+    preEquipPda,
+    postEquipPda,
+    withTreinoRollData,
+    opsByKey,
+    armorItem,
+    shieldItem,
+    accessoryItems,
+    pdaSource,
+    pdaInitialOps,
+    pdaReplay,
+    treinoBase,
+    treinoInitOps,
+    treinoReplay,
+    treinoPermReplay,
+    sizeSourceKey,
+    sizeKeyToMod,
+    initialSizeMod,
+    sizeInitOps,
+    sizeReplay,
+    wildcardBonusEvaluated,
+    wildcardCondiSummary,
+    preFinalGlobalPools,
+    breakdowns: new Map(),
+  };
+  if (cache && typeof cache === "object") cache.skillSim = skillSim;
+  return skillSim;
+}
+
+function createSkillDescriptor(skillKey) {
+  return Object.freeze({
+    key: `skill:${skillKey}`,
+    scope: "actor",
+    polarity: "higher-is-better",
+    collect(ctx) {
+      const { actor, rollData, sourceSystem, localize } = ctx;
+      const system = actor?.system ?? {};
+      const skill = system.pericias?.[skillKey];
+      if (!skill || skillKey === "ofic") return null;
+
+      const skillSim = getSkillSimCache(ctx);
+      if (skillSim.breakdowns.has(skillKey)) {
+        return skillSim.breakdowns.get(skillKey);
+      }
+
+      const sourceSkill = sourceSystem?.pericias?.[skillKey] ?? {};
+      const { opsByKey, probeRollData, preBonusRollData, preFinalRollData, preFinalGlobalPools } = skillSim;
+      const cfgLabel = globalThis.CONFIG?.T20?.pericias?.[skillKey]?.label;
+      const label = skill.label || (cfgLabel ? localize(cfgLabel) : skillKey.toUpperCase());
+
+      // Pre-final structural fields (T20 1.6.7 prepareSkill reads source + initial-phase AEs; final-phase mutations do not affect skill.value)
+      const attrAllOps = opsByKey.get(`system.pericias.${skillKey}.atributo`) ?? [];
+      const attrInitOps = attrAllOps.filter((o) => o.ch.phase !== "final");
+      const sourceAttrKey = sourceSkill.atributo ?? skill.atributo ?? "for";
+      const rawAttrKey = attrAllOps.length > 0
+        ? replayStringField(sourceAttrKey, attrInitOps, probeRollData).value
+        : (skill.atributo ?? "for");
+      const attrKey = ABILITY_SET.has(rawAttrKey) ? rawAttrKey : "for";
+      const attrAbbr = ABILITY_LABELS[attrKey]?.abbr ?? attrKey.toUpperCase();
+
+      const treinadoAllOps = opsByKey.get(`system.pericias.${skillKey}.treinado`) ?? [];
+      const treinadoInitOps = treinadoAllOps.filter((o) => o.ch.phase !== "final");
+      const sourceTrained = Boolean(sourceSkill.treinado);
+      const trained = treinadoAllOps.length > 0
+        ? replayBooleanField(sourceTrained, treinadoInitOps, probeRollData).value
+        : Boolean(skill.treinado);
+
+      const pdaToggleAllOps = opsByKey.get(`system.pericias.${skillKey}.pda`) ?? [];
+      const pdaToggleInitOps = pdaToggleAllOps.filter((o) => o.ch.phase !== "final");
+      const sourceUsesPda = Boolean(sourceSkill.pda);
+      const usesPda = pdaToggleAllOps.length > 0
+        ? replayBooleanField(sourceUsesPda, pdaToggleInitOps, probeRollData).value
+        : Boolean(skill.pda);
+
+      const sizeToggleAllOps = opsByKey.get(`system.pericias.${skillKey}.size`) ?? [];
+      const sizeToggleInitOps = sizeToggleAllOps.filter((o) => o.ch.phase !== "final");
+      const sourceUsesSize = Boolean(sourceSkill.size);
+      const usesSize = sizeToggleAllOps.length > 0
+        ? replayBooleanField(sourceUsesSize, sizeToggleInitOps, probeRollData).value
+        : Boolean(skill.size);
+
+      const total = toFiniteNumber(skill.value, 0);
+      const nivel = toFiniteNumber(system.attributes?.nivel?.value, 0);
+      const halfLevel = Number.isFinite(Number(rollData?.meionivel))
+        ? Math.trunc(Number(rollData.meionivel))
+        : Math.floor(nivel / 2);
+      const { treinoBase, treinoInitOps, treinoReplay } = skillSim;
+      const trainingVal = trained ? treinoReplay.value : 0;
+
+      const sizeKeyForMod = skillSim.sizeKeyToMod;
+      const sizeDerivedVal = skillSim.initialSizeMod;
+      const sizeSourceVal = skillSim.hasAnySizeOp ? sizeKeyForMod(skillSim.sizeSourceKey) : sizeDerivedVal;
+      const sizeVal = usesSize ? sizeDerivedVal : 0;
+
+      // Indirect pre-final ability value & surviving pre-final temporary effects from abilitySim
+      const attrSim = skillSim.abilitySim.full[attrKey];
+      const baseAttrSim = skillSim.abilitySim.withoutTemp?.[attrKey];
+      const skillAttrVal = attrSim
+        ? attrSim.preFinalVal
+        : toFiniteNumber(system.atributos?.[attrKey]?.value, 0);
+
+      // Exact Tormenta20 1.6.7 prepareSkill global routing:
+      // if (resistencias.includes(id) && resistencia.length) -> resistencia
+      // else if (!["luta","pont"].includes(id) && semataque.length) -> semataque
+      // else if (["luta","pont"].includes(id) && ataque.length) -> ataque
+      const isSave = SAVE_SKILL_SET.has(skillKey);
+      const isAttack = ATTACK_SKILL_SET.has(skillKey);
+      let activeCategoryPoolKey = null;
+      if (isSave && preFinalGlobalPools.resistencia.count > 0) {
+        activeCategoryPoolKey = "system.modificadores.pericias.resistencia";
+      } else if (!isAttack && preFinalGlobalPools.semataque.count > 0) {
+        activeCategoryPoolKey = "system.modificadores.pericias.semataque";
+      } else if (isAttack && preFinalGlobalPools.ataque.count > 0) {
+        activeCategoryPoolKey = "system.modificadores.pericias.ataque";
+      }
+
+      const globalAtrKey = `system.modificadores.pericias.atr.${attrKey}`;
+
+      const permanentEntries = [];
+      const effectEntries = [];
+      const notes = [];
+      const preFinalTempDeltas = [];
+      let indeterminateTemp = Boolean(attrSim?.preFinalUncertain);
+      let hasNonDeterministicTerm = false;
+
+      // 1. Base: Half Level
+      permanentEntries.push({
+        label: localize("PARAGON.Breakdown.HalfLevel"),
+        valueText: formatSigned(halfLevel),
+        numeric: halfLevel,
+        kind: "additive",
+      });
+
+      // 2. Key Ability (+ surviving pre-final AE details, cross-ability upstream temp deps & individual temp deltas)
+      const attrDetails = [];
+      let directAttrTempSum = 0;
+      if (attrSim?.preFinalRecords?.length) {
+        for (const rec of attrSim.preFinalRecords) {
+          const isOverrideKind = rec.kind === "override-value" || rec.kind === "override";
+          if (rec.uncertain) {
+            if (rec.valueText) attrDetails.push(`${rec.label} (${rec.valueText})`);
+            if (rec.isTemporary) indeterminateTemp = true;
+          } else if (isOverrideKind) {
+            attrDetails.push(`${rec.label} (${rec.valueText})`);
+            if (rec.isTemporary && typeof rec.delta === "number" && rec.delta !== 0) {
+              preFinalTempDeltas.push(rec.delta);
+              directAttrTempSum += rec.delta;
+            }
+          } else if (typeof rec.delta === "number" && rec.delta !== 0) {
+            attrDetails.push(`${rec.label} ${formatSigned(rec.delta)}`);
+            if (rec.isTemporary) {
+              preFinalTempDeltas.push(rec.delta);
+              directAttrTempSum += rec.delta;
+            }
+          } else if (rec.valueText) {
+            attrDetails.push(`${rec.label} (${rec.valueText})`);
+            if (rec.isTemporary && rec.delta === undefined) indeterminateTemp = true;
+          }
+        }
+      }
+      if (attrSim?.preFinalUpstreamTempLabels?.length) {
+        const uniqLabels = [...new Set(attrSim.preFinalUpstreamTempLabels)];
+        for (const lbl of uniqLabels) {
+          if (!attrDetails.some((d) => d.startsWith(lbl))) attrDetails.push(lbl);
+        }
+        if (baseAttrSim && !baseAttrSim.preFinalUncertain) {
+          const totalAttrTempDelta = zeroNoise(attrSim.preFinalVal - baseAttrSim.preFinalVal);
+          const upstreamDelta = zeroNoise(totalAttrTempDelta - directAttrTempSum);
+          if (upstreamDelta !== 0) preFinalTempDeltas.push(upstreamDelta);
+        } else {
+          indeterminateTemp = true;
+        }
+      }
+      permanentEntries.push({
+        label: `${localize("PARAGON.Breakdown.Ability")} (${attrAbbr})`,
+        detail: attrDetails.length ? attrDetails.join(", ") : undefined,
+        valueText: formatSigned(skillAttrVal),
+        numeric: skillAttrVal,
+        kind: "additive",
+      });
+
+      // 3. Training (Foundry BooleanField replay for .treinado + initial-phase attributes.treino replay)
+      const fullTrain = treinadoInitOps.length > 0
+        ? replayBooleanField(sourceTrained, treinadoInitOps, probeRollData)
+        : { value: trained, lastToggleOp: null };
+      const permTrain = treinadoInitOps.length > 0
+        ? replayBooleanField(sourceTrained, treinadoInitOps.filter((o) => !o.isTemp), probeRollData)
+        : { value: trained, lastToggleOp: null };
+      const effectiveTrained = treinadoInitOps.length > 0 ? fullTrain.value : trained;
+
+      if (effectiveTrained) {
+        if (treinoReplay.uncertain) hasNonDeterministicTerm = true;
+        if (!permTrain.value && fullTrain.lastToggleOp) {
+          // Granted solely by a temporary effect
+          effectEntries.push({
+            label: fullTrain.lastToggleOp.efName,
+            detail: localize("PARAGON.Breakdown.Training"),
+            valueText: formatSigned(trainingVal),
+            numeric: trainingVal,
+            kind: "additive",
+            isTemporary: fullTrain.lastToggleOp.isTemp,
+            isCondition: fullTrain.lastToggleOp.isCond,
+          });
+          if (fullTrain.lastToggleOp.isTemp && trainingVal !== 0) preFinalTempDeltas.push(trainingVal);
+        } else if (!sourceTrained && permTrain.value && permTrain.lastToggleOp) {
+          // Granted by a permanent effect (ignore any redundant temporary no-op)
+          effectEntries.push({
+            label: permTrain.lastToggleOp.efName,
+            detail: localize("PARAGON.Breakdown.Training"),
+            valueText: formatSigned(treinoReplay.hadOverride ? 0 : treinoBase),
+            numeric: treinoReplay.hadOverride ? null : treinoBase,
+            kind: "additive",
+            superseded: treinoReplay.hadOverride,
+            isTemporary: false,
+            isCondition: permTrain.lastToggleOp.isCond,
+          });
+          for (const rec of treinoReplay.records) {
+            effectEntries.push({ ...rec.entry });
+            if (!rec.superseded && rec.indeterminate) indeterminateTemp = true;
+          }
+        } else {
+          permanentEntries.push({
+            label: localize("PARAGON.Breakdown.Training"),
+            detail: treinoReplay.hadOverride ? localize("PARAGON.Breakdown.Superseded") : undefined,
+            valueText: formatSigned(treinoBase),
+            numeric: treinoReplay.hadOverride ? null : treinoBase,
+            kind: "additive",
+            superseded: treinoReplay.hadOverride,
+          });
+          for (const rec of treinoReplay.records) {
+            effectEntries.push({ ...rec.entry });
+            if (!rec.superseded) {
+              if (rec.indeterminate) indeterminateTemp = true;
+              else if (rec.isTemp && rec.delta !== 0) preFinalTempDeltas.push(rec.delta);
+            }
+          }
+        }
+      } else if (permTrain.value && !fullTrain.value && fullTrain.lastToggleOp?.isTemp && skillSim.treinoPermReplay.value !== 0) {
+        // Temporary effect removed training from a trained skill -> show base +training and temp -training (net 0, debuffed)
+        const lostTraining = skillSim.treinoPermReplay.value;
+        permanentEntries.push({
+          label: localize("PARAGON.Breakdown.Training"),
+          valueText: formatSigned(lostTraining),
+          numeric: lostTraining,
+          kind: "additive",
+        });
+        effectEntries.push({
+          label: fullTrain.lastToggleOp.efName,
+          detail: localize("PARAGON.Breakdown.Training"),
+          valueText: formatSigned(-lostTraining),
+          numeric: -lostTraining,
+          kind: "additive",
+          isTemporary: true,
+          isCondition: fullTrain.lastToggleOp.isCond,
+        });
+        preFinalTempDeltas.push(-lostTraining);
+      }
+
+      // 4. Size modifier (e.g. Furtividade; replays initial-phase system.tracos.tamanho from source)
+      if (usesSize) {
+        if (sizeSourceVal !== 0) {
+          permanentEntries.push({
+            label: localize("PARAGON.Breakdown.Size"),
+            valueText: formatSigned(sizeSourceVal),
+            numeric: sizeSourceVal,
+            kind: "additive",
+          });
+        }
+        const sizeDelta = zeroNoise(sizeDerivedVal - sizeSourceVal);
+        if (sizeDelta !== 0 && skillSim.sizeReplay.lastOp) {
+          effectEntries.push({
+            label: skillSim.sizeReplay.lastOp.efName,
+            detail: localize("PARAGON.Breakdown.Size"),
+            valueText: formatSigned(sizeDelta),
+            numeric: sizeDelta,
+            kind: "additive",
+            isTemporary: skillSim.sizeReplay.lastOp.isTemp,
+            isCondition: skillSim.sizeReplay.lastOp.isCond,
+          });
+          if (skillSim.sizeReplay.lastOp.isTemp) preFinalTempDeltas.push(sizeDelta);
+        }
+      }
+
+      // 5. Armor Penalty (@pda) from equipped armor/shield/accessories + PenaltyField AE replay
+      if (usesPda) {
+        const { armorItem, shieldItem, accessoryItems, pdaSource, pdaReplay } = skillSim;
+        if (pdaSource !== 0 && !pdaReplay.hadOverride) {
+          const castSource = -Math.abs(pdaSource);
+          permanentEntries.push({
+            label: localize("PARAGON.Breakdown.ArmorPenaltyBase"),
+            valueText: formatSigned(castSource),
+            numeric: castSource,
+            kind: "additive",
+          });
+        }
+        if (armorItem) {
+          const pen = toFiniteNumber(armorItem.system?.armadura?.penalidade, 0);
+          if (pen !== 0) {
+            permanentEntries.push({
+              label: armorItem.name || localize("PARAGON.PaperDoll.Armor"),
+              detail: localize("PARAGON.Breakdown.ArmorPenalty"),
+              valueText: formatSigned(pen),
+              numeric: pen,
+              kind: "additive",
+            });
+          }
+        }
+        if (shieldItem) {
+          const pen = toFiniteNumber(shieldItem.system?.armadura?.penalidade, 0);
+          if (pen !== 0) {
+            permanentEntries.push({
+              label: shieldItem.name || localize("PARAGON.PaperDoll.OffHand"),
+              detail: localize("PARAGON.Breakdown.ArmorPenalty"),
+              valueText: formatSigned(pen),
+              numeric: pen,
+              kind: "additive",
+            });
+          }
+        }
+        for (const acc of accessoryItems) {
+          const pen = toFiniteNumber(acc.system?.armadura?.penalidade, 0);
+          if (pen !== 0) {
+            permanentEntries.push({
+              label: acc.name || localize("PARAGON.Breakdown.Accessory"),
+              detail: localize("PARAGON.Breakdown.ArmorPenalty"),
+              valueText: formatSigned(pen),
+              numeric: pen,
+              kind: "additive",
+            });
+          }
+        }
+        for (const rec of pdaReplay.records) {
+          effectEntries.push({ ...rec.entry });
+          if (!rec.superseded) {
+            if (rec.indeterminate) indeterminateTemp = true;
+            else if (rec.isTemp && rec.delta !== 0) preFinalTempDeltas.push(rec.delta);
+          }
+        }
+        if (pdaReplay.uncertain) hasNonDeterministicTerm = true;
+      }
+
+      // 6. Manual "Outros" + initial-phase AEs on outros (priority replay against probeRollData)
+      const outrosOps = (opsByKey.get(`system.pericias.${skillKey}.outros`) ?? []).filter((o) => o.ch.phase !== "final");
+      const outrosSource = toFiniteNumber(sourceSkill.outros, toFiniteNumber(skill.outros, 0));
+      const outrosReplay = replayNumericSkillField(outrosSource, outrosOps, probeRollData, localize);
+      if (outrosSource !== 0) {
+        permanentEntries.push({
+          label: localize("PARAGON.Breakdown.ManualOther"),
+          detail: outrosReplay.hadOverride ? localize("PARAGON.Breakdown.Superseded") : undefined,
+          valueText: formatSigned(outrosSource),
+          numeric: outrosReplay.hadOverride ? null : outrosSource,
+          kind: "additive",
+          superseded: outrosReplay.hadOverride,
+        });
+      }
+      for (const rec of outrosReplay.records) {
+        effectEntries.push(rec.entry);
+        if (!rec.superseded) {
+          if (rec.indeterminate) indeterminateTemp = true;
+          else if (rec.isTemp && rec.delta !== 0) preFinalTempDeltas.push(rec.delta);
+        }
+      }
+      if (outrosReplay.uncertain) hasNonDeterministicTerm = true;
+
+      // 7. Initial-phase AEs on atributo (informational note; deterministic swaps are simulated in counterfactuals)
+      for (const op of attrInitOps) {
+        effectEntries.push({
+          label: op.efName,
+          detail: localize("PARAGON.Breakdown.ChangesSkillAbility"),
+          valueText: String(op.ch.value ?? "").toUpperCase() || "—",
+          numeric: null,
+          kind: "note",
+          isTemporary: op.isTemp,
+          isCondition: op.isCond,
+        });
+      }
+
+      // 8. skill.bonus[] pool (reconstructed from _source + initial-phase AEs with probeRollData substitution;
+      //    evaluated with preFinalRollData as prepareSkill does; reuses pre-evaluated wildcard pool when additive)
+      const skillDirectBonusOps = opsByKey.get(`system.pericias.${skillKey}.bonus`) ?? [];
+      const wildcardBonusOps = opsByKey.get("system.pericias.*.bonus") ?? [];
+      const directBonusOps = [...skillDirectBonusOps, ...wildcardBonusOps];
+      const directBonusInitOps = directBonusOps.filter((o) => o.ch.phase !== "final");
+      const hasDirectBonusFinalOps = directBonusOps.some((o) => o.ch.phase === "final");
+      const hasNonAddDirectBonus = directBonusInitOps.some((o) => o.ch.mode !== "add");
+
+      const directBonusTempDelta = new Map();
+      let directBonusSum = 0;
+      let directBonusPermSum = 0;
+      let directBonusUncertain = false;
+
+      let evaluatedDirectBonusItems;
+      if (
+        !hasNonAddDirectBonus
+        && wildcardBonusOps.length > 0
+        && skillSim.wildcardBonusEvaluated
+        && skillDirectBonusOps.length === 0
+        && !hasDirectBonusFinalOps
+        && (!Array.isArray(sourceSkill.bonus) || sourceSkill.bonus.length === 0)
+        && (!Array.isArray(skill.bonus) || skill.bonus.length <= skillSim.wildcardBonusEvaluated.length)
+      ) {
+        // O(1) fast path: pure wildcard additive bonus pool already evaluated once in getSkillSimCache
+        evaluatedDirectBonusItems = skillSim.wildcardBonusEvaluated;
+      } else {
+        const preFinalSkillBonusItems = replaySkillBonusArray(
+          sourceSkill.bonus,
+          directBonusInitOps,
+          probeRollData,
+          skill.bonus,
+          hasDirectBonusFinalOps,
+        );
+        evaluatedDirectBonusItems = preFinalSkillBonusItems.map((item) => {
+          const rd = item.op ? withEffectReplacementData(preFinalRollData, item.op.ef) : preFinalRollData;
+          const ev = evaluateDeterministicFormula(item.term, rd, { missingAsZero: true });
+          return { term: item.term, op: item.op, deterministic: ev.deterministic, value: ev.deterministic ? zeroNoise(ev.value) : null };
+        });
+      }
+
+      for (const item of evaluatedDirectBonusItems) {
+        if (item.deterministic) {
+          const num = item.value;
+          directBonusSum += num;
+          if (!item.op?.isTemp) directBonusPermSum += num;
+          else directBonusTempDelta.set(item.op.ef, zeroNoise((directBonusTempDelta.get(item.op.ef) ?? 0) + num));
+          if (num !== 0) {
+            effectEntries.push({
+              label: item.op ? item.op.efName : localize("PARAGON.Breakdown.SkillBonusEntry"),
+              valueText: formatSigned(num),
+              numeric: num,
+              kind: "additive",
+              isTemporary: Boolean(item.op?.isTemp),
+              isCondition: Boolean(item.op?.isCond),
+            });
+            if (item.op?.isTemp) preFinalTempDeltas.push(num);
+          }
+        } else {
+          directBonusUncertain = true;
+          hasNonDeterministicTerm = true;
+          effectEntries.push({
+            label: item.op ? item.op.efName : localize("PARAGON.Breakdown.SkillBonusEntry"),
+            detail: localize("PARAGON.Breakdown.NonDeterministic"),
+            valueText: item.term || "—",
+            numeric: null,
+            kind: "note",
+            isTemporary: Boolean(item.op?.isTemp),
+            isCondition: Boolean(item.op?.isCond),
+          });
+          if (item.op?.isTemp) indeterminateTemp = true;
+        }
+      }
+      directBonusSum = zeroNoise(directBonusSum);
+      directBonusPermSum = zeroNoise(directBonusPermSum);
+
+      // 9. Global modificadores.pericias.* pools (unified source + initial-phase reconstruction from getSkillSimCache)
+      const globalPoolSpecs = [
+        {
+          pool: preFinalGlobalPools.geral,
+          detail: localize("PARAGON.Breakdown.GlobalSkillBonus"),
+        },
+        ...(activeCategoryPoolKey
+          ? [{
+            pool: preFinalGlobalPools[activeCategoryPoolKey.split(".").pop()],
+            detail: activeCategoryPoolKey.endsWith(".resistencia")
+              ? localize("PARAGON.Breakdown.GlobalSaveBonus")
+              : activeCategoryPoolKey.endsWith(".ataque")
+                ? localize("PARAGON.Breakdown.GlobalAttackSkillBonus")
+                : localize("PARAGON.Breakdown.GlobalNonAttackSkillBonus"),
+          }]
+          : []),
+        {
+          pool: preFinalGlobalPools.atr[attrKey],
+          detail: localize("PARAGON.Breakdown.GlobalAbilitySkillBonus").replace("{ability}", attrAbbr),
+        },
+      ];
+
+      for (const spec of globalPoolSpecs) {
+        if (!spec.pool) continue;
+        for (const item of spec.pool.items) {
+          if (item.deterministic) {
+            if (item.value !== 0) {
+              effectEntries.push({
+                label: item.op ? item.op.efName : spec.detail,
+                detail: item.op ? spec.detail : undefined,
+                valueText: formatSigned(item.value),
+                numeric: item.value,
+                kind: "additive",
+                isTemporary: Boolean(item.op?.isTemp),
+                isCondition: Boolean(item.op?.isCond),
+              });
+              if (item.op?.isTemp) preFinalTempDeltas.push(item.value);
+            }
+          } else {
+            hasNonDeterministicTerm = true;
+            effectEntries.push({
+              label: item.op ? item.op.efName : spec.detail,
+              detail: item.op
+                ? `${spec.detail} · ${localize("PARAGON.Breakdown.NonDeterministic")}`
+                : localize("PARAGON.Breakdown.NonDeterministic"),
+              valueText: item.term || "—",
+              numeric: null,
+              kind: "note",
+              isTemporary: Boolean(item.op?.isTemp),
+              isCondition: Boolean(item.op?.isCond),
+            });
+            if (item.op?.isTemp) indeterminateTemp = true;
+          }
+        }
+      }
+
+      // 10. Initial-phase condi (direct + wildcard system.pericias.*.condi) via priority replay (with O(1) additive cache)
+      const directCondiOps = opsByKey.get(`system.pericias.${skillKey}.condi`) ?? [];
+      const wildcardCondiOps = opsByKey.get("system.pericias.*.condi") ?? [];
+      const allCondiOps = directCondiOps.length === 0
+        ? wildcardCondiOps
+        : (wildcardCondiOps.length === 0 ? directCondiOps : [...directCondiOps, ...wildcardCondiOps]);
+      const condiInitOps = allCondiOps.filter((o) => o.ch.phase !== "final");
+      const finalCondiOps = allCondiOps.filter((o) => o.ch.phase === "final");
+      const condiSource = toFiniteNumber(sourceSkill.condi, 0);
+      const hasNonAddCondi = condiInitOps.some((o) => o.ch.mode !== "add" && o.ch.mode !== "subtract");
+      const canUseWildcardCondiCache =
+        directCondiOps.length === 0 && condiSource === 0 && Boolean(skillSim.wildcardCondiSummary);
+      const condiReplay = canUseWildcardCondiCache
+        ? skillSim.wildcardCondiSummary.replay
+        : replayNumericSkillField(condiSource, condiInitOps, probeRollData, localize);
+      let finalCondiDelta = 0;
+      let hasFinalNonAdditiveCondi = false;
+      if (finalCondiOps.length > 0) {
+        const condiPeerFields = collectFinalPeerFields(actor, skillKey, "condi", finalCondiOps, skillSim, localize, condiReplay.value, null);
+        const finalCondiReplay = replayNumericSkillField(condiReplay.value, finalCondiOps, skillSim.finalPhaseRollData, localize, {
+          selfRefSkillKey: skillKey,
+          selfRefField: "condi",
+          peerFields: condiPeerFields,
+        });
+        finalCondiDelta = zeroNoise(finalCondiReplay.value - condiReplay.value);
+        hasFinalNonAdditiveCondi = finalCondiReplay.hadOverride
+          || finalCondiReplay.uncertain
+          || finalCondiOps.some((o) => o.ch.mode !== "add" && o.ch.mode !== "subtract");
+      }
+      let condiPermSum = condiSource;
+      let condiTempDelta = null;
+      if (canUseWildcardCondiCache) {
+        condiPermSum = skillSim.wildcardCondiSummary.permSum;
+        condiTempDelta = skillSim.wildcardCondiSummary.tempDelta;
+      } else if (!hasNonAddCondi && condiInitOps.length > 0) {
+        condiTempDelta = new Map();
+        for (const rec of condiReplay.records) {
+          if (typeof rec.delta !== "number" || rec.delta === 0) continue;
+          if (rec.isTemp && rec.ef) {
+            condiTempDelta.set(rec.ef, zeroNoise((condiTempDelta.get(rec.ef) ?? 0) + rec.delta));
+          } else if (!rec.isTemp) {
+            condiPermSum = zeroNoise(condiPermSum + rec.delta);
+          }
+        }
+      }
+      for (const rec of condiReplay.records) {
+        effectEntries.push({ ...rec.entry });
+        if (!rec.superseded) {
+          if (rec.indeterminate) indeterminateTemp = true;
+          else if (rec.isTemp && rec.delta !== 0) preFinalTempDeltas.push(rec.delta);
+        }
+      }
+      if (condiReplay.uncertain) hasNonDeterministicTerm = true;
+
+      // Only attribute residual condi when neither initial override nor final non-additive change replaced the field
+      if (!condiReplay.hadOverride && !hasFinalNonAdditiveCondi) {
+        const condiTotal = zeroNoise(toFiniteNumber(skill.condi, 0) - finalCondiDelta);
+        const residualCondi = zeroNoise(condiTotal - condiReplay.value);
+        if (residualCondi !== 0) {
+          effectEntries.push({
+            label: localize("PARAGON.Breakdown.TagCondition"),
+            valueText: formatSigned(residualCondi),
+            numeric: residualCondi,
+            kind: "additive",
+            isTemporary: true,
+            isCondition: true,
+          });
+          preFinalTempDeltas.push(residualCondi);
+        }
+      }
+
+      // Compute exact pre-final sum (preserving fractional contributions like +0.5 + +0.5 = +1 before T20 parseInt)
+      const preFinalExactSum = zeroNoise(
+        [...permanentEntries, ...effectEntries]
+          .filter((e) => e.kind === "additive" && typeof e.numeric === "number")
+          .reduce((acc, e) => acc + e.numeric, 0),
+      );
+      const preFinalTruncated = Math.trunc(preFinalExactSum);
+
+      // 11. Final-phase AEs on system.pericias.<skillKey>.value (priority replay using finalPhaseRollData;
+      //     selfRefSkillKey + peerFields replay referenced @pericias.<k>.<field> ops in shared Foundry priority order;
+      //     SkillData.value is NumberField({ min: 0 }) in T20 1.6.7, clamping only when an op changes the value)
+      const finalValueOps = (opsByKey.get(`system.pericias.${skillKey}.value`) ?? []).filter((o) => o.ch.phase === "final");
+      const finalValuePeerFields = finalValueOps.length > 0
+        ? collectFinalPeerFields(actor, skillKey, "value", finalValueOps, skillSim, localize, condiReplay.value, null)
+        : null;
+      const finalReplay = replayNumericSkillField(preFinalTruncated, finalValueOps, skillSim.finalPhaseRollData, localize, {
+        min: 0,
+        selfRefSkillKey: skillKey,
+        selfRefField: "value",
+        peerFields: finalValuePeerFields,
+      });
+
+      if (finalReplay.hadOverride) {
+        // Pre-final rows are superseded by the final override on .value
+        for (const e of permanentEntries) {
+          e.superseded = true;
+          e.numeric = null;
+          e.detail = e.detail ? `${e.detail} · ${localize("PARAGON.Breakdown.Superseded")}` : localize("PARAGON.Breakdown.Superseded");
+        }
+        for (const e of effectEntries) {
+          e.superseded = true;
+          e.numeric = null;
+          e.detail = localize("PARAGON.Breakdown.Superseded");
+        }
+        // Re-evaluate indeterminate solely from final-phase ops
+        indeterminateTemp = false;
+        hasNonDeterministicTerm = Boolean(finalReplay.uncertain);
+      } else if (finalReplay.uncertain) {
+        hasNonDeterministicTerm = true;
+      }
+
+      for (const rec of finalReplay.records) {
+        effectEntries.push(rec.entry);
+        if (!rec.superseded && rec.indeterminate) indeterminateTemp = true;
+      }
+
+      // If any unresolved/non-deterministic term (e.g. `1d4`) could shift parseInt(), stay conservatively neutral
+      if (hasNonDeterministicTerm) {
+        indeterminateTemp = true;
+      }
+
+      const groups = [
+        {
+          id: "permanent",
+          label: usesPda ? localize("PARAGON.Breakdown.GroupPermanent") : localize("PARAGON.Breakdown.GroupBase"),
+          entries: permanentEntries,
+        },
+      ];
+      if (effectEntries.length) {
+        groups.push({
+          id: "effects",
+          label: localize("PARAGON.Breakdown.GroupEffects"),
+          entries: effectEntries,
+        });
+      }
+
+      const attributedSum = finalValueOps.length > 0
+        ? finalReplay.value
+        : preFinalTruncated;
+
+      const diff = zeroNoise(total - attributedSum);
+      if (diff !== 0) {
+        groups.push({
+          id: "unattributed",
+          label: localize("PARAGON.Breakdown.GroupUnattributed"),
+          entries: [
+            {
+              label: localize("PARAGON.Breakdown.Unattributed"),
+              valueText: formatSigned(diff),
+              numeric: diff,
+              kind: "additive",
+            },
+          ],
+        });
+      }
+
+      // Exact counterfactual state classification:
+      // Replay the full skill pipeline (pre-final inputs -> Math.trunc -> final .value with min: 0)
+      // comparing full vs permanent-only and leave-one-out per temporary effect.
+      const RESIDUAL_CONDI_TOKEN = Symbol("residualCondi");
+      const residualCondiVal = (!condiReplay.hadOverride && !hasFinalNonAdditiveCondi)
+        ? zeroNoise(zeroNoise(toFiniteNumber(skill.condi, 0) - finalCondiDelta) - condiReplay.value)
+        : 0;
+
+      // Collect all reachable governing abilities (supports literal and @-referenced temporary .atributo swaps)
+      const reachableAttrKeys = new Set([attrKey]);
+      if (attrInitOps.length > 0) {
+        if (ABILITY_SET.has(sourceAttrKey)) reachableAttrKeys.add(sourceAttrKey);
+        for (const op of attrInitOps) {
+          const rawCand = String(op.ch.value ?? "").trim();
+          if (ABILITY_SET.has(rawCand)) {
+            reachableAttrKeys.add(rawCand);
+          } else if (rawCand.includes("@")) {
+            const sub = substituteNativeStringRefs(rawCand, withEffectReplacementData(probeRollData, op.ef));
+            const resCand = !sub.missingPath ? sub.resolved.trim() : "";
+            if (ABILITY_SET.has(resCand)) reachableAttrKeys.add(resCand);
+          }
+        }
+      }
+
+      // Detect direct and transitive @tamanho, @pda, and global alias references across skill & reachable pools
+      let referencesTamanho = false;
+      let referencesPda = false;
+      const referencedGlobalAliases = new Set();
+      const scanFormulaRefs = (str) => {
+        if (typeof str !== "string" || !str.includes("@")) return;
+        if (!referencesTamanho && /@(?:\{tamanho\}|tamanho\b)/i.test(str)) referencesTamanho = true;
+        if (!referencesPda && /@(?:\{(?:pda|attributes\.defesa\.pda)\}|(?:pda|attributes\.defesa\.pda)\b)/i.test(str)) referencesPda = true;
+        for (const m of str.matchAll(/@(?:\{(pericia|resistencia|semataque|ataque)\}|(pericia|resistencia|semataque|ataque)\b)/gi)) {
+          referencedGlobalAliases.add((m[1] ?? m[2]).toLowerCase());
+        }
+      };
+      const visitedPools = new Set();
+      const scanPoolRefs = (pool) => {
+        if (!pool || visitedPools.has(pool)) return;
+        visitedPools.add(pool);
+        if (pool.refsTamanho) referencesTamanho = true;
+        if (pool.refsPda) referencesPda = true;
+        for (const al of pool.referencedAliases) referencedGlobalAliases.add(al);
+      };
+      if (Array.isArray(sourceSkill.bonus)) for (const t of sourceSkill.bonus) scanFormulaRefs(t);
+      for (const op of directBonusInitOps) scanFormulaRefs(op.ch.value);
+      for (const op of outrosOps) scanFormulaRefs(op.ch.value);
+      for (const op of condiInitOps) scanFormulaRefs(op.ch.value);
+      for (const op of finalValueOps) scanFormulaRefs(op.ch.value);
+      scanPoolRefs(preFinalGlobalPools.geral);
+      if (isSave) scanPoolRefs(preFinalGlobalPools.resistencia);
+      if (!isAttack) scanPoolRefs(preFinalGlobalPools.semataque);
+      if (isAttack) scanPoolRefs(preFinalGlobalPools.ataque);
+      for (const ak of reachableAttrKeys) scanPoolRefs(preFinalGlobalPools.atr[ak]);
+
+      // Transitive closure over global alias pools (at most 4 pools: pericia/resistencia/semataque/ataque)
+      const aliasToPool = {
+        pericia: preFinalGlobalPools.geral,
+        resistencia: preFinalGlobalPools.resistencia,
+        semataque: preFinalGlobalPools.semataque,
+        ataque: preFinalGlobalPools.ataque,
+      };
+      let prevAliasCount = -1;
+      while (referencedGlobalAliases.size > prevAliasCount) {
+        prevAliasCount = referencedGlobalAliases.size;
+        for (const al of [...referencedGlobalAliases]) {
+          scanPoolRefs(aliasToPool[al]);
+        }
+      }
+      const referencesGlobalAlias = referencedGlobalAliases.size > 0;
+
+      const globalPoolKeysToCheck = ["system.modificadores.pericias.geral"];
+      for (const ak of reachableAttrKeys) globalPoolKeysToCheck.push(`system.modificadores.pericias.atr.${ak}`);
+      if (isSave || referencedGlobalAliases.has("resistencia")) globalPoolKeysToCheck.push("system.modificadores.pericias.resistencia");
+      if (!isAttack || referencedGlobalAliases.has("semataque")) globalPoolKeysToCheck.push("system.modificadores.pericias.semataque");
+      if (isAttack || referencedGlobalAliases.has("ataque")) globalPoolKeysToCheck.push("system.modificadores.pericias.ataque");
+
+      const skillTempEffects = new Set();
+      const tempKeysByEffect = new Map();
+      const recordTempOp = (ef, keyTag) => {
+        skillTempEffects.add(ef);
+        let ks = tempKeysByEffect.get(ef);
+        if (!ks) {
+          ks = new Set();
+          tempKeysByEffect.set(ef, ks);
+        }
+        ks.add(keyTag);
+      };
+      for (const ef of skillSim.abilitySim.plan.abilityTempEffects) {
+        let recordedSpecific = false;
+        for (const ch of collectEffectChanges(ef, probeRollData, { deferEligibility: true })) {
+          const parsed = parseAbilityChangeKey(ch.key);
+          if (parsed) {
+            for (const tk of parsed.targetKeys) {
+              recordTempOp(ef, `ability:${tk}:${parsed.field}`);
+            }
+            recordedSpecific = true;
+          }
+        }
+        if (!recordedSpecific) recordTempOp(ef, "ability");
+      }
+      const collectTempOps = (opsList, keyTag) => {
+        for (const op of opsList) {
+          if (op.isTemp) recordTempOp(op.ef, keyTag ?? op.ch.key);
+        }
+      };
+      collectTempOps(attrInitOps, "atributo");
+      collectTempOps(treinadoInitOps, "treinado");
+      collectTempOps(treinoInitOps, "treino");
+      collectTempOps(pdaToggleInitOps, "pdaToggle");
+      collectTempOps(sizeToggleInitOps, "sizeToggle");
+      if (usesSize || sizeToggleInitOps.length > 0 || referencesTamanho) collectTempOps(skillSim.sizeInitOps, "tamanho");
+      if (usesPda || pdaToggleInitOps.length > 0 || referencesPda) collectTempOps(skillSim.pdaInitialOps, "pda");
+      collectTempOps(outrosOps, "outros");
+      collectTempOps(directBonusInitOps, "bonus");
+      collectTempOps(condiInitOps, "condi");
+      collectTempOps(finalValueOps, "finalValue");
+      let hasFinalPeerRefs = false;
+      if (finalValueOps.length > 0) {
+        // Also collect temporary effects affecting any @pericias.<peer>.(value|condi) referenced by finalValueOps
+        const peerRefVisited = new Set([skillKey]);
+        const peerRefQueue = [...finalValueOps];
+        while (peerRefQueue.length > 0) {
+          const op = peerRefQueue.shift();
+          const raw = String(op.ch?.value ?? "");
+          if (!raw.includes("pericias.")) continue;
+          PEER_SKILL_FIELD_REF_RX.lastIndex = 0;
+          let m;
+          while ((m = PEER_SKILL_FIELD_REF_RX.exec(raw)) !== null) {
+            const pk = m[1];
+            const pField = m[2];
+            if (!actor?.system?.pericias?.[pk]) continue;
+            hasFinalPeerRefs = true;
+            if (pField === "condi") {
+              collectTempOps(opsByKey.get("system.pericias.*.condi") ?? [], "peer:wildcard:condi");
+            }
+            if (peerRefVisited.has(pk)) continue;
+            peerRefVisited.add(pk);
+            const peerSkillObj = actor.system.pericias[pk];
+            const peerAttr = peerSkillObj?.atributo;
+            if (peerAttr && ABILITY_SET.has(peerAttr)) {
+              for (const ef of skillSim.abilitySim.plan.abilityTempEffects) {
+                for (const ch of collectEffectChanges(ef, probeRollData, { deferEligibility: true })) {
+                  const parsed = parseAbilityChangeKey(ch.key);
+                  if (parsed?.targetKeys?.includes(peerAttr)) {
+                    recordTempOp(ef, `peer:${pk}:ability:${peerAttr}`);
+                  }
+                }
+              }
+              collectTempOps(opsByKey.get(`system.modificadores.pericias.atr.${peerAttr}`) ?? [], `peer:${pk}:atr`);
+            }
+            collectTempOps(opsByKey.get("system.pericias.*.bonus") ?? [], "peer:wildcard:bonus");
+            collectTempOps(opsByKey.get("system.pericias.*.condi") ?? [], "peer:wildcard:condi");
+            for (const gKey of [
+              "system.modificadores.pericias.geral",
+              "system.modificadores.pericias.resistencia",
+              "system.modificadores.pericias.ataque",
+              "system.modificadores.pericias.semataque",
+            ]) {
+              collectTempOps((opsByKey.get(gKey) ?? []).filter((o) => o.ch.phase !== "final"), `peer:${pk}:${gKey}`);
+            }
+            for (const subField of ["value", "condi", "outros", "bonus", "treinado", "atributo", "pda", "size"]) {
+              const pOps = opsByKey.get(`system.pericias.${pk}.${subField}`) ?? [];
+              collectTempOps(pOps, `peer:${pk}:${subField}`);
+              if (subField === "value" || subField === "condi") {
+                for (const po of pOps) {
+                  if (po.ch.phase === "final") peerRefQueue.push(po);
+                }
+              }
+            }
+          }
+        }
+        if (hasFinalPeerRefs) {
+          collectTempOps(skillSim.treinoInitOps, "peer:treino");
+          collectTempOps(skillSim.pdaInitialOps, "peer:pda");
+          collectTempOps(skillSim.sizeInitOps, "peer:size");
+        }
+      }
+      for (const pk of globalPoolKeysToCheck) {
+        collectTempOps((opsByKey.get(pk) ?? []).filter((o) => o.ch.phase !== "final"), pk);
+      }
+      if (residualCondiVal !== 0) recordTempOp(RESIDUAL_CONDI_TOKEN, "condi");
+
+      const pdaItemsPenalty = zeroNoise(
+        (skillSim.armorItem ? toFiniteNumber(skillSim.armorItem.system?.armadura?.penalidade, 0) : 0)
+        + (skillSim.shieldItem ? toFiniteNumber(skillSim.shieldItem.system?.armadura?.penalidade, 0) : 0)
+        + skillSim.accessoryItems.reduce((acc, it) => acc + toFiniteNumber(it.system?.armadura?.penalidade, 0), 0),
+      );
+
+      const abilityTempSet = new Set(skillSim.abilitySim.plan.abilityTempEffects);
+      const treinoTempSet = new Set(treinoInitOps.filter((o) => o.isTemp).map((o) => o.ef));
+
+      const evalGlobalPoolSum = (pool, evalRd, excludeSet, isAllTemp) => {
+        // O(1) fast path when pool has only additive initial ops and every @path it actually reads is unchanged
+        const hasExcl = Boolean(excludeSet && excludeSet.size > 0);
+        const fastEligible = !pool.hasNonAddInitOp && (!hasExcl || !pool.hasResidualFinalItems);
+        let canUseFastPath = fastEligible && (evalRd === pool.evalRd || pool.referencedPaths.size === 0);
+        if (!canUseFastPath && fastEligible) {
+          canUseFastPath = true;
+          for (const p of pool.referencedPaths) {
+            if (lookupPath(evalRd, p) !== lookupPath(pool.evalRd, p)) {
+              canUseFastPath = false;
+              break;
+            }
+          }
+        }
+        if (canUseFastPath) {
+          if (!excludeSet || excludeSet.size === 0) {
+            return { sum: pool.sum, count: pool.count, uncertain: pool.uncertain };
+          }
+          if (isAllTemp) {
+            return { sum: pool.permSum, count: pool.permCount, uncertain: pool.uncertain };
+          }
+          if (excludeSet.size === 1) {
+            const ef = excludeSet.values().next().value;
+            const d = pool.tempEffectDelta.get(ef) ?? 0;
+            const c = pool.tempEffectCount.get(ef) ?? 0;
+            return { sum: zeroNoise(pool.sum - d), count: pool.count - c, uncertain: pool.uncertain };
+          }
+          let subSum = 0;
+          let subCount = 0;
+          for (const ef of excludeSet) {
+            const c = pool.tempEffectCount.get(ef);
+            if (c) {
+              subCount += c;
+              subSum += pool.tempEffectDelta.get(ef) ?? 0;
+            }
+          }
+          return { sum: zeroNoise(pool.sum - subSum), count: pool.count - subCount, uncertain: pool.uncertain };
+        }
+
+        // Exact fallback when ability/treino rollData changed or pool has subtract/override initial ops
+        const initPoolOps = excludeSet
+          ? pool.initOps.filter((o) => !excludeSet.has(o.ef))
+          : pool.initOps;
+        const items = replaySkillBonusArray(
+          pool.srcArr,
+          initPoolOps,
+          probeRollData,
+          pool.finalArr,
+          pool.hasFinalOps || Boolean(excludeSet),
+        );
+        let sum = 0;
+        let uncertain = false;
+        for (const it of items) {
+          const rd = it.op ? withEffectReplacementData(evalRd, it.op.ef) : evalRd;
+          const ev = evaluateDeterministicFormula(it.term, rd, { missingAsZero: true });
+          if (ev.deterministic) sum += ev.value;
+          else uncertain = true;
+        }
+        return { sum: zeroNoise(sum), count: items.length, uncertain };
+      };
+
+      const buildExcludedRollData = (excludeSet, simTreinoVal, simSizeMod) => {
+        let hasAbilExcl = false;
+        let hasTreinoExcl = false;
+        if (excludeSet && excludeSet.size > 0) {
+          for (const ef of excludeSet) {
+            if (abilityTempSet.has(ef)) hasAbilExcl = true;
+            if (treinoTempSet.has(ef)) hasTreinoExcl = true;
+            if (hasAbilExcl && hasTreinoExcl) break;
+          }
+        }
+        let simPreBonusRd = preBonusRollData;
+        let simPreFinalRd = preFinalRollData;
+        let groupSnap = null;
+        if (hasAbilExcl) {
+          groupSnap = runCachedGroupReplay(skillSim.abilitySim, excludeSet);
+          const simPreBonusScalars = {};
+          const simPreBonusAtributos = {};
+          const simPreFinalScalars = {};
+          const simPreFinalAtributos = {};
+          for (const k of ABILITY_KEYS) {
+            const pbv = groupSnap?.[k]?.preBonusVal ?? skillSim.preBonusScalars[k] ?? toFiniteNumber(system.atributos?.[k]?.value, 0);
+            const pfv = groupSnap?.[k]?.preFinalVal ?? skillSim.preFinalScalars[k] ?? toFiniteNumber(system.atributos?.[k]?.value, 0);
+            simPreBonusScalars[k] = pbv;
+            simPreBonusAtributos[k] = { ...(system.atributos?.[k] ?? {}), value: pbv };
+            simPreFinalScalars[k] = pfv;
+            simPreFinalAtributos[k] = { ...(system.atributos?.[k] ?? {}), value: pfv };
+          }
+          simPreBonusRd = buildPhaseRollData(skillSim.rollData, simPreBonusScalars, simPreBonusAtributos, skillSim.castAttrKey);
+          simPreFinalRd = buildPhaseRollData(skillSim.rollData, simPreFinalScalars, simPreFinalAtributos, skillSim.castAttrKey);
+          if (skillSim.castAttrKey && simPreBonusScalars[skillSim.castAttrKey] !== simPreFinalRd?.atributoChave) {
+            simPreFinalRd = { ...simPreFinalRd, atributoChave: simPreBonusScalars[skillSim.castAttrKey] };
+          }
+          if (skillSim.hasAnyTreinoOp) {
+            simPreBonusRd = skillSim.withTreinoRollData(simPreBonusRd, simTreinoVal);
+            simPreFinalRd = skillSim.withTreinoRollData(simPreFinalRd, simTreinoVal);
+          }
+          if (skillSim.hasAnySizeOp) {
+            simPreBonusRd = { ...simPreBonusRd, tamanho: simSizeMod };
+            simPreFinalRd = { ...simPreFinalRd, tamanho: simSizeMod };
+          }
+          simPreBonusRd = skillSim.withPdaRollData(simPreBonusRd, skillSim.preEquipPda);
+          simPreFinalRd = skillSim.withPdaRollData(simPreFinalRd, skillSim.postEquipPda);
+          if (skillSim.aliasesDifferFromPreFinal) {
+            simPreFinalRd = {
+              ...simPreFinalRd,
+              pericia: preFinalGlobalPools.geral.sum,
+              resistencia: preFinalGlobalPools.resistencia.sum,
+              semataque: preFinalGlobalPools.semataque.sum,
+              ataque: preFinalGlobalPools.ataque.sum,
+            };
+          }
+        } else {
+          if (hasTreinoExcl) {
+            simPreBonusRd = skillSim.withTreinoRollData(simPreBonusRd, simTreinoVal);
+            simPreFinalRd = skillSim.withTreinoRollData(simPreFinalRd, simTreinoVal);
+          }
+          if (skillSim.hasAnySizeOp && simSizeMod !== skillSim.initialSizeMod) {
+            simPreBonusRd = { ...simPreBonusRd, tamanho: simSizeMod };
+            simPreFinalRd = { ...simPreFinalRd, tamanho: simSizeMod };
+          }
+        }
+        return { groupSnap, simPreBonusRd, simPreFinalRd };
+      };
+
+      const simulateSkillTotal = (excludeSet, isAllTemp = false) => {
+        const keep = (op) => !excludeSet || !excludeSet.has(op.ef);
+        let simUncertain = false;
+
+        // Structural governing ability (.atributo)
+        let simAttrKey = attrKey;
+        if (attrInitOps.length > 0) {
+          const rawSimAttr = replayStringField(sourceAttrKey, attrInitOps.filter(keep), probeRollData).value;
+          simAttrKey = ABILITY_SET.has(rawSimAttr) ? rawSimAttr : "for";
+        }
+
+        // Training (.treinado + attributes.treino)
+        const simTrained = treinadoInitOps.length > 0
+          ? replayBooleanField(sourceTrained, treinadoInitOps.filter(keep), probeRollData).value
+          : trained;
+        const tr = treinoInitOps.length > 0
+          ? replayNumericSkillField(treinoBase, treinoInitOps.filter(keep), probeRollData, localize)
+          : { value: treinoReplay.value, uncertain: false };
+        if (simTrained && tr.uncertain) simUncertain = true;
+        const simTreino = simTrained ? tr.value : 0;
+
+        // Structural toggles (.pda, .size) + initial-phase actor size (system.tracos.tamanho)
+        const simUsesPda = pdaToggleInitOps.length > 0
+          ? replayBooleanField(sourceUsesPda, pdaToggleInitOps.filter(keep), probeRollData).value
+          : usesPda;
+        const simUsesSize = sizeToggleInitOps.length > 0
+          ? replayBooleanField(sourceUsesSize, sizeToggleInitOps.filter(keep), probeRollData).value
+          : usesSize;
+        const simSizeMod = skillSim.sizeInitOps.length > 0
+          ? sizeKeyForMod(replayStringField(skillSim.sizeSourceKey, skillSim.sizeInitOps.filter(keep), probeRollData).value)
+          : sizeDerivedVal;
+        const simSizeVal = simUsesSize ? simSizeMod : 0;
+
+        // Rebuild rollData when temporary ability, training, or size effects are excluded
+        let { groupSnap, simPreBonusRd, simPreFinalRd } = buildExcludedRollData(excludeSet, tr.value, simSizeMod);
+        const simAttrSnap = groupSnap?.[simAttrKey] ?? skillSim.abilitySim.full[simAttrKey];
+        if (simAttrSnap?.preFinalUncertain) simUncertain = true;
+        const simAttrVal = simAttrSnap
+          ? simAttrSnap.preFinalVal
+          : (simAttrKey === attrKey
+            ? skillAttrVal
+            : toFiniteNumber(system.atributos?.[simAttrKey]?.value, 0));
+
+        // Armor penalty (@pda) — T20 evaluates global pools with pre-equipment PDA and skill formulas with post-equipment PDA
+        let simPda = 0;
+        let simPostEquipPdaVal = skillSim.postEquipPda;
+        if (simUsesPda || referencesPda || hasFinalPeerRefs) {
+          const pr = skillSim.pdaInitialOps.length > 0
+            ? replayPenaltyField(skillSim.pdaSource, skillSim.pdaInitialOps.filter(keep), probeRollData, localize)
+            : { value: -Math.abs(skillSim.pdaSource), uncertain: false };
+          const simPreEquipPda = pr.value;
+          const simPostEquipPda = zeroNoise(simPreEquipPda + pdaItemsPenalty);
+          simPostEquipPdaVal = simPostEquipPda;
+          if (simUsesPda) simPda = simPostEquipPda;
+          if (pr.uncertain) simUncertain = true;
+          if (referencesPda || hasFinalPeerRefs) {
+            simPreBonusRd = skillSim.withPdaRollData(simPreBonusRd, simPreEquipPda);
+            simPreFinalRd = skillSim.withPdaRollData(simPreFinalRd, simPostEquipPda);
+          }
+        }
+
+        // Outros
+        const or = outrosOps.length > 0
+          ? replayNumericSkillField(outrosSource, outrosOps.filter(keep), probeRollData, localize)
+          : { value: outrosSource, uncertain: false };
+        if (or.uncertain) simUncertain = true;
+
+        // Global pools evaluated sequentially in native T20 1.6.7 order:
+        // geral (@pericia) -> semataque (@semataque) -> ataque (@ataque) -> resistencia (@resistencia)
+        // Unpublished aliases are cleared before geral, and O(1) fast paths skip re-evaluating pools whose referenced inputs didn't change.
+        const baseBonusUnchanged = simPreBonusRd === preBonusRollData;
+        const simBonusRd0 = baseBonusUnchanged
+          ? preFinalGlobalPools.geral.evalRd
+          : skillSim.stripUnpublishedAliases(simPreBonusRd);
+        const gGeral = evalGlobalPoolSum(preFinalGlobalPools.geral, simBonusRd0, excludeSet, isAllTemp, baseBonusUnchanged);
+        if (gGeral.uncertain) simUncertain = true;
+        let simGlobal = gGeral.sum;
+
+        const simBonusRd1 = (simBonusRd0 === preFinalGlobalPools.geral.evalRd && gGeral.sum === preFinalGlobalPools.geral.sum)
+          ? preFinalGlobalPools.semataque.evalRd
+          : { ...simBonusRd0, pericia: gGeral.sum };
+
+        let gSem = null;
+        if (!isAttack || referencedGlobalAliases.has("semataque") || hasFinalPeerRefs) {
+          gSem = evalGlobalPoolSum(preFinalGlobalPools.semataque, simBonusRd1, excludeSet, isAllTemp, baseBonusUnchanged);
+          if (!isSave && !isAttack) {
+            simGlobal += gSem.sum;
+            if (gSem.uncertain) simUncertain = true;
+          }
+        }
+
+        const simBonusRd2 = (simBonusRd1 === preFinalGlobalPools.semataque.evalRd && (!gSem || gSem.sum === preFinalGlobalPools.semataque.sum))
+          ? preFinalGlobalPools.ataque.evalRd
+          : (gSem ? { ...simBonusRd1, semataque: gSem.sum } : simBonusRd1);
+
+        let gAtk = null;
+        if (isAttack || referencedGlobalAliases.has("ataque") || hasFinalPeerRefs) {
+          gAtk = evalGlobalPoolSum(preFinalGlobalPools.ataque, simBonusRd2, excludeSet, isAllTemp, baseBonusUnchanged);
+          if (isAttack) {
+            simGlobal += gAtk.sum;
+            if (gAtk.uncertain) simUncertain = true;
+          }
+        }
+
+        const simBonusRd3 = (simBonusRd2 === preFinalGlobalPools.ataque.evalRd && (!gAtk || gAtk.sum === preFinalGlobalPools.ataque.sum))
+          ? preFinalGlobalPools.resistencia.evalRd
+          : (gAtk ? { ...simBonusRd2, ataque: gAtk.sum } : simBonusRd2);
+
+        let gRes = null;
+        if (isSave || referencedGlobalAliases.has("resistencia") || hasFinalPeerRefs) {
+          gRes = evalGlobalPoolSum(preFinalGlobalPools.resistencia, simBonusRd3, excludeSet, isAllTemp, baseBonusUnchanged);
+          if (isSave) {
+            if (gRes.count > 0) {
+              simGlobal += gRes.sum;
+              if (gRes.uncertain) simUncertain = true;
+            } else if (gSem) {
+              simGlobal += gSem.sum;
+              if (gSem.uncertain) simUncertain = true;
+            }
+          }
+        }
+
+        const baseFinalUnchanged = simPreFinalRd === preFinalRollData;
+        if ((referencesGlobalAlias || hasFinalPeerRefs) && excludeSet && excludeSet.size > 0) {
+          const nextPericia = gGeral.sum;
+          const nextSem = gSem ? gSem.sum : preFinalGlobalPools.semataque.sum;
+          const nextAtk = gAtk ? gAtk.sum : preFinalGlobalPools.ataque.sum;
+          const nextRes = gRes ? gRes.sum : preFinalGlobalPools.resistencia.sum;
+          // Only clone simPreFinalRd when an alias value actually changed (preserves O(1) bonus fast path)
+          if (
+            simPreFinalRd?.pericia !== nextPericia
+            || simPreFinalRd?.semataque !== nextSem
+            || simPreFinalRd?.ataque !== nextAtk
+            || simPreFinalRd?.resistencia !== nextRes
+          ) {
+            simPreFinalRd = {
+              ...simPreFinalRd,
+              pericia: nextPericia,
+              semataque: nextSem,
+              ataque: nextAtk,
+              resistencia: nextRes,
+            };
+          }
+        }
+
+        const gAtr = evalGlobalPoolSum(preFinalGlobalPools.atr[simAttrKey], simPreFinalRd, excludeSet, isAllTemp, baseFinalUnchanged);
+        if (gAtr.uncertain) simUncertain = true;
+        simGlobal += gAtr.sum;
+
+        // skill.bonus[] (O(1) fast path when rollData unchanged & additive; exact fallback otherwise)
+        let simBonus = 0;
+        if (simPreFinalRd === preFinalRollData && !hasNonAddDirectBonus) {
+          if (directBonusUncertain) simUncertain = true;
+          if (!excludeSet || excludeSet.size === 0) {
+            simBonus = directBonusSum;
+          } else if (isAllTemp) {
+            simBonus = directBonusPermSum;
+          } else if (excludeSet.size === 1) {
+            const ef = excludeSet.values().next().value;
+            simBonus = zeroNoise(directBonusSum - (directBonusTempDelta.get(ef) ?? 0));
+          } else {
+            let sub = 0;
+            for (const ef of excludeSet) sub += directBonusTempDelta.get(ef) ?? 0;
+            simBonus = zeroNoise(directBonusSum - sub);
+          }
+        } else {
+          const bonusItems = replaySkillBonusArray(
+            sourceSkill.bonus,
+            directBonusInitOps.filter(keep),
+            probeRollData,
+            skill.bonus,
+            hasDirectBonusFinalOps || Boolean(excludeSet),
+          );
+          for (const it of bonusItems) {
+            const rd = it.op ? withEffectReplacementData(simPreFinalRd, it.op.ef) : simPreFinalRd;
+            const ev = evaluateDeterministicFormula(it.term, rd, { missingAsZero: true });
+            if (ev.deterministic) simBonus += ev.value;
+            else simUncertain = true;
+          }
+        }
+
+        // Condi (O(1) fast path when additive; exact priority replay otherwise)
+        let simCondi = condiSource;
+        if (condiInitOps.length > 0) {
+          if (!hasNonAddCondi && condiTempDelta) {
+            if (condiReplay.uncertain) simUncertain = true;
+            if (!excludeSet || excludeSet.size === 0) {
+              simCondi = condiReplay.value;
+            } else if (isAllTemp) {
+              simCondi = condiPermSum;
+            } else if (excludeSet.size === 1) {
+              const ef = excludeSet.values().next().value;
+              simCondi = zeroNoise(condiReplay.value - (condiTempDelta.get(ef) ?? 0));
+            } else {
+              let sub = 0;
+              for (const ef of excludeSet) sub += condiTempDelta.get(ef) ?? 0;
+              simCondi = zeroNoise(condiReplay.value - sub);
+            }
+          } else {
+            const cr = replayNumericSkillField(condiSource, condiInitOps.filter(keep), probeRollData, localize);
+            simCondi = cr.value;
+            if (cr.uncertain) simUncertain = true;
+          }
+        }
+        const simResidualCondi = (!excludeSet || !excludeSet.has(RESIDUAL_CONDI_TOKEN)) ? residualCondiVal : 0;
+
+        const simPreFinalExact = zeroNoise(
+          halfLevel + simAttrVal + simTreino + simSizeVal + simPda + or.value + simBonus + simGlobal + simCondi + simResidualCondi,
+        );
+        const simPreFinalTrunc = Math.trunc(simPreFinalExact);
+
+        let simFinalPhaseRd = simPreFinalRd;
+        if (finalValueOps.length > 0) {
+          if (simPreFinalRd === preFinalRollData && (!excludeSet || excludeSet.size === 0)) {
+            simFinalPhaseRd = skillSim.finalPhaseRollData;
+          } else {
+            if (skillSim.castAttrKey) {
+              const simCastFinalVal = groupSnap?.[skillSim.castAttrKey]?.preFinalVal ?? skillSim.preFinalScalars[skillSim.castAttrKey];
+              if (simFinalPhaseRd?.atributoChave !== simCastFinalVal) {
+                simFinalPhaseRd = { ...simFinalPhaseRd, atributoChave: simCastFinalVal };
+              }
+            }
+            if (referencesGlobalAlias) {
+              const fRd0 = skillSim.stripUnpublishedAliases(simFinalPhaseRd);
+              const fGeral = evalGlobalPoolSum(preFinalGlobalPools.geral, fRd0, excludeSet, isAllTemp);
+              const fRd1 = { ...fRd0, pericia: fGeral.sum };
+              const fSem = evalGlobalPoolSum(preFinalGlobalPools.semataque, fRd1, excludeSet, isAllTemp);
+              const fRd2 = { ...fRd1, semataque: fSem.sum };
+              const fAtk = evalGlobalPoolSum(preFinalGlobalPools.ataque, fRd2, excludeSet, isAllTemp);
+              const fRd3 = { ...fRd2, ataque: fAtk.sum };
+              const fRes = evalGlobalPoolSum(preFinalGlobalPools.resistencia, fRd3, excludeSet, isAllTemp);
+              if (
+                simFinalPhaseRd?.pericia !== fGeral.sum
+                || simFinalPhaseRd?.semataque !== fSem.sum
+                || simFinalPhaseRd?.ataque !== fAtk.sum
+                || simFinalPhaseRd?.resistencia !== fRes.sum
+              ) {
+                simFinalPhaseRd = {
+                  ...simFinalPhaseRd,
+                  pericia: fGeral.sum,
+                  semataque: fSem.sum,
+                  ataque: fAtk.sum,
+                  resistencia: fRes.sum,
+                };
+              }
+            }
+          }
+        }
+
+        const simFinalValueOps = finalValueOps.filter(keep);
+        const simPeerCtx = simFinalValueOps.length > 0 ? {
+          simPreFinalRd,
+          simPostEquipPda: simPostEquipPdaVal,
+          simSizeMod,
+          evalPoolRes: () => gRes ?? evalGlobalPoolSum(preFinalGlobalPools.resistencia, simBonusRd3, excludeSet, isAllTemp, baseBonusUnchanged),
+          evalPool: (name, atrKey = null) => {
+            if (name === "geral") return gGeral.sum;
+            if (name === "semataque") {
+              return gSem ? gSem.sum : evalGlobalPoolSum(preFinalGlobalPools.semataque, simBonusRd1, excludeSet, isAllTemp, baseBonusUnchanged).sum;
+            }
+            if (name === "ataque") {
+              return gAtk ? gAtk.sum : evalGlobalPoolSum(preFinalGlobalPools.ataque, simBonusRd2, excludeSet, isAllTemp, baseBonusUnchanged).sum;
+            }
+            if (name === "resistencia") {
+              return gRes ? gRes.sum : evalGlobalPoolSum(preFinalGlobalPools.resistencia, simBonusRd3, excludeSet, isAllTemp, baseBonusUnchanged).sum;
+            }
+            if (name === "atr" && atrKey && preFinalGlobalPools.atr[atrKey]) {
+              return evalGlobalPoolSum(preFinalGlobalPools.atr[atrKey], simPreFinalRd, excludeSet, isAllTemp, baseFinalUnchanged).sum;
+            }
+            return 0;
+          },
+        } : null;
+        const simFinalPeerFields = simFinalValueOps.length > 0
+          ? collectFinalPeerFields(actor, skillKey, "value", simFinalValueOps, skillSim, localize, simCondi, keep, simPeerCtx)
+          : null;
+        const fr = simFinalValueOps.length > 0
+          ? replayNumericSkillField(simPreFinalTrunc, simFinalValueOps, simFinalPhaseRd, localize, {
+            min: 0,
+            selfRefSkillKey: skillKey,
+            selfRefField: "value",
+            peerFields: simFinalPeerFields,
+          })
+          : { value: simPreFinalTrunc, uncertain: false };
+        if (fr.uncertain) simUncertain = true;
+
+        return { total: fr.value, uncertain: simUncertain };
+      };
+
+      let state = "neutral";
+      if (!indeterminateTemp && skillTempEffects.size > 0) {
+        const fullSim = simulateSkillTotal(null, false);
+        if (!fullSim.uncertain && Math.abs(fullSim.total - total) < 1e-6) {
+          const permOnlySim = simulateSkillTotal(skillTempEffects, true);
+          if (!permOnlySim.uncertain) {
+            const netTempDelta = zeroNoise(fullSim.total - permOnlySim.total);
+            if (skillTempEffects.size === 1) {
+              if (netTempDelta > 0) state = "buffed";
+              else if (netTempDelta < 0) state = "debuffed";
+            } else {
+              let hasPos = false;
+              let hasNeg = false;
+              let looUncertain = false;
+              const zeroMarginalEffects = [];
+              for (const ef of skillTempEffects) {
+                const withoutEf = simulateSkillTotal(new Set([ef]), false);
+                if (withoutEf.uncertain) {
+                  looUncertain = true;
+                  break;
+                }
+                const efDelta = zeroNoise(fullSim.total - withoutEf.total);
+                if (efDelta > 0) hasPos = true;
+                else if (efDelta < 0) hasNeg = true;
+                else zeroMarginalEffects.push(ef);
+              }
+              // Check redundant opposing groups (e.g. 2x upgrade +2 on outros + 2x downgrade -2 on condi)
+              // by grouping zero-marginal temporary effects by target field key.
+              if (!looUncertain && !(hasPos && hasNeg) && zeroMarginalEffects.length >= 2) {
+                const groupsByKey = new Map();
+                for (const ef of zeroMarginalEffects) {
+                  for (const kt of tempKeysByEffect.get(ef) ?? []) {
+                    let grp = groupsByKey.get(kt);
+                    if (!grp) {
+                      grp = new Set();
+                      groupsByKey.set(kt, grp);
+                    }
+                    grp.add(ef);
+                  }
+                }
+                for (const grp of groupsByKey.values()) {
+                  if (grp.size < 2) continue;
+                  const withoutGrp = simulateSkillTotal(grp, false);
+                  if (withoutGrp.uncertain) {
+                    looUncertain = true;
+                    break;
+                  }
+                  const grpDelta = zeroNoise(fullSim.total - withoutGrp.total);
+                  if (grpDelta > 0) hasPos = true;
+                  else if (grpDelta < 0) hasNeg = true;
+                  if (hasPos && hasNeg) break;
+                }
+              }
+              if (!looUncertain) {
+                if (hasPos && hasNeg) state = "mixed";
+                else if (netTempDelta > 0) state = "buffed";
+                else if (netTempDelta < 0) state = "debuffed";
+              }
+            }
+          }
+        } else {
+          // Fallback when unattributed/external residuals prevent exact total match
+          const activeTempDeltas = [
+            ...(finalReplay.hadOverride ? [] : preFinalTempDeltas),
+            ...finalReplay.records
+              .filter((r) => !r.superseded && r.isTemp && r.delta !== 0)
+              .map((r) => r.delta),
+          ];
+          state = computeStateFromTempDeltas(activeTempDeltas, {
+            indeterminate: false,
+            polarity: "higher-is-better",
+          });
+        }
+      }
+
+      const subtitleParts = [
+        attrAbbr,
+        trained ? localize("PARAGON.Breakdown.SkillTrained") : localize("PARAGON.Breakdown.SkillUntrained"),
+      ];
+      if (skill.st) subtitleParts.push(localize("PARAGON.Breakdown.SkillTrainedOnlyTag"));
+      if (usesPda) subtitleParts.push(localize("PARAGON.Breakdown.SkillArmorPenaltyTag"));
+
+      const result = {
+        key: `skill:${skillKey}`,
+        title: label,
+        subtitle: subtitleParts.join(" · "),
+        total,
+        totalText: formatSigned(total),
+        state,
+        stateLabel: stateLabelFor(state, localize),
+        pinHintKey: "PARAGON.Breakdown.PinHintRoll",
+        groups,
+        notes,
+        meta: {
+          skillKey,
+          attrKey,
+          trained,
+          outrosSource,
+          outrosDerived: toFiniteNumber(skill.outros, outrosSource),
+        },
+      };
+      skillSim.breakdowns.set(skillKey, result);
+      return result;
+    },
+  });
+}
+
 const STAT_DESCRIPTORS = new Map([
   [DEFENSE_DESCRIPTOR.key, DEFENSE_DESCRIPTOR],
   [SPELL_DC_DESCRIPTOR.key, SPELL_DC_DESCRIPTOR],
@@ -2911,16 +5324,35 @@ const STAT_DESCRIPTORS = new Map([
  * All external Foundry dependencies are injectable for pure Node unit testing.
  */
 export function resolveStatBreakdown(statKey, actor, options = {}) {
-  const descriptor = typeof statKey === "string" ? STAT_DESCRIPTORS.get(statKey) : statKey;
+  let descriptor = typeof statKey === "string" ? STAT_DESCRIPTORS.get(statKey) : statKey;
+  if (!descriptor && typeof statKey === "string" && statKey.startsWith("skill:")) {
+    const skillKey = statKey.slice("skill:".length);
+    if (skillKey && skillKey !== "ofic") {
+      descriptor = createSkillDescriptor(skillKey);
+    }
+  }
   if (!descriptor || typeof descriptor.collect !== "function") return null;
 
+  const renderCache = options?._renderCache;
   const settings = {
     progressiveDefense: options.settings?.progressiveDefense ?? defaultGetSetting("progressiveDefense", false),
     equipmentSlots: options.settings?.equipmentSlots ?? defaultGetSetting("equipmentSlots", false),
   };
-  const rollData = options.rollData ?? defaultRollData(actor);
+  const rollData = options.rollData ?? (renderCache ? (renderCache._rollData ??= defaultRollData(actor)) : defaultRollData(actor));
   const sourceSystem = options.sourceSystem ?? actor?._source?.system ?? actor?.system ?? {};
-  const effects = getApplicableEffects(actor, options.effects);
+  let effects;
+  if (renderCache) {
+    const cacheKey = options.effects ?? "__actor_default__";
+    const byInput = (renderCache._effectsByInput ??= new Map());
+    if (byInput.has(cacheKey)) {
+      effects = byInput.get(cacheKey);
+    } else {
+      effects = getApplicableEffects(actor, options.effects);
+      byInput.set(cacheKey, effects);
+    }
+  } else {
+    effects = getApplicableEffects(actor, options.effects);
+  }
   const localize = options.localize ?? defaultLocalize;
 
   return descriptor.collect({
@@ -2946,4 +5378,9 @@ export function buildAbilityBreakdown(actor, attrKey, options = {}) {
   const descriptor = ABILITY_DESCRIPTORS[attrKey];
   if (!descriptor) return null;
   return resolveStatBreakdown(descriptor, actor, options);
+}
+
+export function buildSkillBreakdown(actor, skillKey, options = {}) {
+  if (!skillKey || skillKey === "ofic") return null;
+  return resolveStatBreakdown(createSkillDescriptor(skillKey), actor, options);
 }
