@@ -587,6 +587,7 @@ function classifyEffect({
   damageTypeLabels,
   rollData,
   penaltyReductionFixed = false,
+  suppressedUsageFixed = false,
 }) {
   const authoredOnUse = isAuthoredOnUse(ef);
   const isTemporary = isEffectTemporaryDoc(ef);
@@ -670,8 +671,20 @@ function classifyEffect({
       selectionLabel = localize("PARAGON.ItemBreakdown.OnUseAutoOnce");
     }
     const notes = [];
-    if (isLiveActor && (item.type === "arma" || item.type === "equipamento") && itemSuppressedByEquip) {
+    if (isLiveActor && (item.type === "arma" || item.type === "equipamento") && itemSuppressedByEquip && !suppressedUsageFixed) {
       notes.push(localize("PARAGON.ItemBreakdown.OnUseUnequippedNote"));
+    }
+    if (
+      suppressedUsageFixed
+      && isLiveActor
+      && (item.type === "arma" || item.type === "equipamento")
+      && itemSuppressedByEquip
+      && scopeInfo.hasOtherScope
+      && !scopeInfo.targetsThisItem
+    ) {
+      actorState = "suppressed";
+      actorStateLabel = localize("PARAGON.ItemBreakdown.StateOnEquip");
+      suppressedByEquip = true;
     }
     onUseMeta = {
       ...scopeInfo,
@@ -1066,6 +1079,7 @@ export function buildItemBreakdownModel(item, ctx = {}) {
     ? ctx.useEquipmentSlots
     : Boolean(globalThis.game?.settings?.get?.("tormenta20", "equipmentSlots"));
   const penaltyReductionFixed = ctx.penaltyReductionFixed === true;
+  const suppressedUsageFixed = ctx.suppressedUsageFixed === true;
   const rollData = ctx.rollData ?? (typeof actor?.getRollData === "function" ? actor.getRollData() : {});
   const appliedSet = isLiveActor ? getAppliedEffectSet(actor) : null;
 
@@ -1089,6 +1103,7 @@ export function buildItemBreakdownModel(item, ctx = {}) {
     damageTypeLabels,
     rollData,
     penaltyReductionFixed,
+    suppressedUsageFixed,
   }));
 
   // Index upgrade catalog by UUID and by identifier

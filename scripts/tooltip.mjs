@@ -388,18 +388,20 @@ export async function buildItemTooltipHTML(
     const expected = Number(pack?.index?.size ?? 0);
     const catalogReady = Array.isArray(catalog) && expected > 0 && catalog.length >= expected;
     const communityPatches = globalThis.game?.modules?.get?.("t20-community-patches");
-    const penaltyPatchEntry = communityPatches?.active && Array.isArray(communityPatches.api?.status)
-      ? communityPatches.api.status.find((entry) => entry?.id === "armor-penalty-reduction")
-      : null;
-    const penaltyReductionFixed = Boolean(
-      penaltyPatchEntry && (penaltyPatchEntry.state === "applied" || penaltyPatchEntry.state === "forced"),
-    );
+    const isPatchActive = (id) => {
+      if (!communityPatches?.active || !Array.isArray(communityPatches.api?.status)) return false;
+      const entry = communityPatches.api.status.find((s) => s?.id === id);
+      return Boolean(entry && (entry.state === "applied" || entry.state === "forced"));
+    };
+    const penaltyReductionFixed = isPatchActive("armor-penalty-reduction");
+    const suppressedUsageFixed = isPatchActive("suppressed-usage-effects");
     const model = buildItemBreakdownModel(item, {
       actor: actor ?? item.parent ?? null,
       stackSpaces,
       weaponStats,
       catalogReady,
       penaltyReductionFixed,
+      suppressedUsageFixed,
     });
     if (model) {
       return buildBreakdownCardHTML({
