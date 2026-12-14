@@ -10,6 +10,11 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 - **Detalhamento visual de Perícias:** recibo interativo no hover (fixável com clique do meio ou `T`, preservando o clique esquerdo para rolagem) sobre os totais de perícias nas abas Perícias, Resumo e Combate, detalhando ½ nível, atributo-chave, treino, tamanho, penalidade de armadura, modificadores globais e efeitos ativos com indicadores de fortalecimento/penalidade.
 - **Detalhamento visual de Itens (estilo BG3):** cartão rico no hover e modo fixável ao vivo (`T` ou clique do meio) para equipamentos, armas, consumíveis e tesouros, destacando valores finais efetivos (com suporte a `_source` e `armor-penalty-reduction` do `t20-community-patches`), lista de aprimoramentos/encantamentos/efeitos ativos e on-use, diagnósticos de configuração e fatos econômicos.
+- **Integração com a API pública do `t20-community-patches` (`apiVersion: 1`):** adaptador defensivo `scripts/t20cp.mjs` consumindo `isActive`, `setting` e snapshots de `appliedChanges` nos detalhamentos de Defesa, CD de Magias e Perícias (evitando dupla contagem de `Caído`, acessórios suprimidos, PDA e `Fortalecimento Arcano`) e delegando a detecção de patches nos tooltips e no `skill-picker`.
+
+### Fixed
+
+- **Tooltips de itens:** corrigidas referências indefinidas em `item-breakdown.mjs` e `stat-breakdown.mjs` com patches do T20CP ativos e ancorado o selo `Equipada` no canto superior direito para alinhamento consistente em nomes longos.
 
 ## v0.8.0 - 2026-12-13
 
