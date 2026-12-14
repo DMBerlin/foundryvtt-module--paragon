@@ -347,6 +347,8 @@
       "Size": "Tamanho",
       "ArmorPenalty": "Penalidade de armadura",
       "ArmorPenaltyBase": "Penalidade base",
+      "ArmorPenaltyReduction": "Redução de penalidade",
+      "NotStacking": "Não acumula",
       "Ability": "Atributo",
       "Shield": "Escudo",
       "Accessory": "Acessório",

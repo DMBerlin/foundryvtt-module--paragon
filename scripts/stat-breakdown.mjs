@@ -1,4 +1,13 @@
 import { ABILITY_KEYS, ABILITY_LABELS } from "./constants.mjs";
+import { getT20CPApi, getT20CPAppliedChanges, isT20CPFeatureActive } from "./t20cp.mjs";
+
+function formatSuppressedValue(value) {
+  if (typeof value === "number" && Number.isFinite(value)) return formatSigned(value);
+  const str = String(value ?? "").trim();
+  if (!str) return "—";
+  const num = Number(str);
+  return Number.isFinite(num) ? formatSigned(num) : str;
+}
 
 const ABILITY_SET = new Set(ABILITY_KEYS);
 
@@ -307,6 +316,51 @@ export function collectEffectChanges(ef, rollData = {}, { deferEligibility = fal
     out.push({ key: String(ch.key), mode, phase, priority, value, rawChange: ch });
   }
   return out;
+}
+
+/**
+ * Consume at most one matching T20CP applied/suppressed change record for a specific ActiveEffect change.
+ * Matches by effect identity (effectUuid preferred, falling back to effectId), phase, mode/type, and raw value.
+ */
+function consumeT20CPChangeMatch(pool, ef, ch, { ignoreType = false } = {}) {
+  if (!Array.isArray(pool) || pool.length === 0 || !ef || !ch) return false;
+  const chPhase = ch.phase || "initial";
+  const chRaw = String(ch.value ?? "").trim();
+  const chNum = chRaw !== "" ? Number(chRaw) : NaN;
+
+  for (let i = 0; i < pool.length; i++) {
+    const rec = pool[i];
+    if (!rec) continue;
+    if (rec.effectUuid && ef.uuid) {
+      if (rec.effectUuid !== ef.uuid) continue;
+    } else if (rec.effectId && ef.id) {
+      if (rec.effectId !== ef.id) continue;
+    } else {
+      continue;
+    }
+    if (rec.phase !== undefined && rec.phase !== null && rec.phase !== "") {
+      if (String(rec.phase).trim().toLowerCase() !== chPhase) continue;
+    }
+    if (!ignoreType && rec.type !== undefined && rec.type !== null && rec.type !== "") {
+      if (normalizeChangeMode({ type: rec.type }) !== ch.mode) continue;
+    }
+    if (rec.rawValue !== undefined) {
+      const recRaw = String(rec.rawValue ?? "").trim();
+      if (recRaw !== chRaw) {
+        const recNum = recRaw !== "" ? Number(recRaw) : NaN;
+        if (!(Number.isFinite(recNum) && Number.isFinite(chNum) && recNum === chNum)) continue;
+      }
+    } else if (rec.value !== undefined) {
+      const recVal = String(rec.value ?? "").trim();
+      if (recVal !== chRaw) {
+        const recNum = recVal !== "" ? Number(recVal) : NaN;
+        if (!(Number.isFinite(recNum) && Number.isFinite(chNum) && recNum === chNum)) continue;
+      }
+    }
+    pool.splice(i, 1);
+    return true;
+  }
+  return false;
 }
 
 function isOnUseEffect(ef) {
@@ -627,8 +681,22 @@ export const DEFENSE_DESCRIPTOR = Object.freeze({
     let indeterminateTemp = false;
 
     // Pre-scan whitelisted defense effects (separating phase === "final" which runs after T20 prepareDefense)
+    const applied = ctx.t20cp?.applied ?? null;
+    const proneRewrittenPool = (applied?.changes ?? [])
+      .filter((c) => c?.key === "system.attributes.defesa.outros" && c?.rewrittenBy === "prone-defense" && (c?.effectUuid || c?.effectId));
+    const suppressedOutrosPool = (applied?.suppressed ?? [])
+      .filter((s) => s?.key === "system.attributes.defesa.outros" && (s?.effectUuid || s?.effectId));
+    const suppressedDefBonusPool = (applied?.suppressed ?? [])
+      .filter((s) => s?.key === "system.attributes.defesa.bonus" && (s?.effectUuid || s?.effectId));
+    const suppressedDefAccessoryIds = new Set(
+      (applied?.suppressed ?? [])
+        .filter((s) => s?.key === "system.attributes.defesa.bonus" && s?.reason === "not-stacking" && !s?.effectId && (s?.item?.id || s?.sourceItemId))
+        .map((s) => s.item?.id ?? s.sourceItemId),
+    );
     const baseNonAddOverrides = [];
     const outrosNonAddOverrides = [];
+    const outrosOps = [];
+    let outrosOpOrder = 0;
     const activeDefenseChanges = [];
     const finalBonusChanges = [];
     let finalCondiDelta = 0;
@@ -640,11 +708,15 @@ export const DEFENSE_DESCRIPTOR = Object.freeze({
         if (ch.key === "system.attributes.defesa.value") {
           // Initial changes to defesa.value are overwritten by prepareDefense; final-phase changes apply directly
           if (ch.phase === "final") {
-            activeDefenseChanges.push({ efName, isTemp, isCond, ch });
+            activeDefenseChanges.push({ ef, efName, isTemp, isCond, ch });
           }
           continue;
         }
         if (!DEFENSE_AE_KEYS.has(ch.key)) continue;
+        // Skip effect-specific suppressed defesa.bonus changes before either phase branch handles them
+        if (ch.key === "system.attributes.defesa.bonus" && consumeT20CPChangeMatch(suppressedDefBonusPool, ef, ch)) {
+          continue;
+        }
         if (ch.phase === "final") {
           if (ch.key === "system.attributes.defesa.bonus" && ch.mode === "add") {
             finalBonusChanges.push(String(ch.value ?? "").trim());
@@ -656,12 +728,22 @@ export const DEFENSE_DESCRIPTOR = Object.freeze({
           }
           continue;
         }
-        activeDefenseChanges.push({ efName, isTemp, isCond, ch });
-        if (ch.key === "system.attributes.defesa.base" && ch.mode !== "add" && ch.mode !== "subtract") {
-          baseNonAddOverrides.push(`${efName} ${formatNonAdditiveValue(ch.mode, ch.value)}`);
+        // Per-change matching for T20CP `prone-defense` (rewrite `downgrade -5` -> `add -5`, skip duplicate suppressed)
+        let effectiveCh = ch;
+        if (ch.key === "system.attributes.defesa.outros") {
+          if (ch.mode === "downgrade" && consumeT20CPChangeMatch(proneRewrittenPool, ef, ch, { ignoreType: true })) {
+            effectiveCh = { ...ch, mode: "add" };
+          } else if (consumeT20CPChangeMatch(suppressedOutrosPool, ef, ch)) {
+            continue;
+          }
+          outrosOps.push({ ef, efName, isTemp, isCond, ch: effectiveCh, priority: effectiveCh.priority, order: outrosOpOrder++ });
         }
-        if (ch.key === "system.attributes.defesa.outros" && ch.mode !== "add" && ch.mode !== "subtract") {
-          outrosNonAddOverrides.push(`${efName} ${formatNonAdditiveValue(ch.mode, ch.value)}`);
+        activeDefenseChanges.push({ ef, efName, isTemp, isCond, ch: effectiveCh });
+        if (effectiveCh.key === "system.attributes.defesa.base" && effectiveCh.mode !== "add" && effectiveCh.mode !== "subtract") {
+          baseNonAddOverrides.push(`${efName} ${formatNonAdditiveValue(effectiveCh.mode, effectiveCh.value)}`);
+        }
+        if (effectiveCh.key === "system.attributes.defesa.outros" && effectiveCh.mode !== "add" && effectiveCh.mode !== "subtract") {
+          outrosNonAddOverrides.push(`${efName} ${formatNonAdditiveValue(effectiveCh.mode, effectiveCh.value)}`);
         }
       }
     }
@@ -742,6 +824,7 @@ export const DEFENSE_DESCRIPTOR = Object.freeze({
       }
     }
     for (const acc of accessoryItems) {
+      if (acc.id && suppressedDefAccessoryIds.has(acc.id)) continue;
       const val = toFiniteNumber(acc.system?.armadura?.value, 0);
       if (val !== 0) {
         permanentEntries.push({
@@ -754,18 +837,64 @@ export const DEFENSE_DESCRIPTOR = Object.freeze({
       }
     }
 
-    // 5. Manual "Outros" from _source (or effective derived if overridden by an AE)
+    // 5. Manual "Outros" from _source (replay mixed non-add + add ops in order when deterministic)
     const outrosSource = toFiniteNumber(sourceDefesa.outros, toFiniteNumber(defesa.outros, 0));
     const outrosDerived = toFiniteNumber(defesa.outros, outrosSource);
-    const effectiveOutrosForPerm = outrosNonAddOverrides.length ? outrosDerived : outrosSource;
-    if (effectiveOutrosForPerm !== 0 || outrosNonAddOverrides.length) {
-      permanentEntries.push({
-        label: localize("PARAGON.Breakdown.ManualOther"),
-        detail: outrosNonAddOverrides.length ? outrosNonAddOverrides.join(", ") : undefined,
-        valueText: formatSigned(effectiveOutrosForPerm),
-        numeric: effectiveOutrosForPerm,
-        kind: "additive",
-      });
+    const hasMixedOutrosReplay = outrosNonAddOverrides.length > 0 && outrosOps.some((o) => o.ch.mode === "add" || o.ch.mode === "subtract");
+    const setOutrosInRollData = (rd, val) => {
+      if (!rd || rd.attributes?.defesa?.outros === val) return rd;
+      return {
+        ...rd,
+        attributes: {
+          ...(rd.attributes ?? {}),
+          defesa: { ...(rd.attributes?.defesa ?? {}), outros: val },
+        },
+      };
+    };
+    const outrosReplayOpts = { setSelfInRollData: setOutrosInRollData };
+    const outrosReplay = hasMixedOutrosReplay
+      ? replayNumericSkillField(outrosSource, outrosOps, rollData, localize, outrosReplayOpts)
+      : null;
+    const useOutrosReplay = Boolean(outrosReplay && !outrosReplay.uncertain);
+
+    if (useOutrosReplay) {
+      if (outrosSource !== 0) {
+        permanentEntries.push({
+          label: localize("PARAGON.Breakdown.ManualOther"),
+          detail: outrosReplay.hadOverride ? localize("PARAGON.Breakdown.Superseded") : undefined,
+          valueText: formatSigned(outrosSource),
+          numeric: outrosReplay.hadOverride ? null : outrosSource,
+          kind: "additive",
+          superseded: outrosReplay.hadOverride,
+        });
+      }
+      for (const rec of outrosReplay.records) {
+        effectEntries.push(rec.entry);
+      }
+      const permOutrosReplay = replayNumericSkillField(
+        outrosSource,
+        outrosOps.filter((o) => !o.isTemp),
+        rollData,
+        localize,
+        outrosReplayOpts,
+      );
+      if (permOutrosReplay.uncertain) {
+        indeterminateTemp = true;
+      } else {
+        const netOutrosTemp = zeroNoise(outrosReplay.value - permOutrosReplay.value);
+        if (netOutrosTemp !== 0) tempDeltas.push(netOutrosTemp);
+      }
+    } else {
+      const effectiveOutrosForPerm = outrosNonAddOverrides.length ? outrosDerived : outrosSource;
+      if (effectiveOutrosForPerm !== 0 || outrosNonAddOverrides.length) {
+        permanentEntries.push({
+          label: localize("PARAGON.Breakdown.ManualOther"),
+          detail: outrosNonAddOverrides.length ? outrosNonAddOverrides.join(", ") : undefined,
+          valueText: formatSigned(effectiveOutrosForPerm),
+          numeric: effectiveOutrosForPerm,
+          kind: "additive",
+        });
+      }
     }
 
     // 6. Active Effects on whitelisted defense keys (already phase-filtered)
@@ -810,6 +939,7 @@ export const DEFENSE_DESCRIPTOR = Object.freeze({
       }
 
       // base, outros, condi
+      if (ch.key === "system.attributes.defesa.outros" && useOutrosReplay) continue;
       if (ch.mode === "add" || ch.mode === "subtract") {
         // If base/outros was overridden by a non-add change, skip double-counting adds already folded into derived value
         if (ch.key === "system.attributes.defesa.base" && baseNonAddOverrides.length) continue;
@@ -824,6 +954,21 @@ export const DEFENSE_DESCRIPTOR = Object.freeze({
       }
       if (res.tempDelta !== 0) tempDeltas.push(res.tempDelta);
       if (res.indeterminate) indeterminateTemp = true;
+    }
+
+    // Suppressed non-stacking defense bonuses reported by T20CP `source-stacking`
+    for (const sup of applied?.suppressed ?? []) {
+      if (sup?.key !== "system.attributes.defesa.bonus" || sup?.reason !== "not-stacking") continue;
+      effectEntries.push({
+        label: sup.label || localize("PARAGON.Breakdown.EffectFallback"),
+        detail: localize("PARAGON.Breakdown.NotStacking"),
+        valueText: formatSuppressedValue(sup.value),
+        numeric: null,
+        kind: "note",
+        superseded: true,
+        isTemporary: false,
+        isCondition: false,
+      });
     }
 
     // Remaining entries in defesa.bonus[] not matched to an AE
@@ -925,8 +1070,10 @@ export const SPELL_DC_DESCRIPTOR = Object.freeze({
   scope: "actor",
   polarity: "higher-is-better",
   collect(ctx) {
-    const { actor, rollData, effects, localize } = ctx;
+    const { actor, rollData, effects, localize, t20cp } = ctx;
     const system = actor?.system ?? {};
+    const spellDCFixed = Boolean(t20cp?.isActive?.("spell-dc-bonus"));
+    const applied = t20cp?.applied ?? null;
 
     const baseVal = 10;
     const nivel = toFiniteNumber(system.attributes?.nivel?.value, 0);
@@ -936,8 +1083,11 @@ export const SPELL_DC_DESCRIPTOR = Object.freeze({
     const castAttrAbbr = castAttrKey ? (ABILITY_LABELS[castAttrKey]?.abbr ?? castAttrKey.toUpperCase()) : "—";
     const castAttrMod = castAttrKey ? toFiniteNumber(system.atributos?.[castAttrKey]?.value, 0) : 0;
 
-    // Faithful to T20 1.6.7 spell prepareFinalAttributes: 10 + floor(nivel/2) + mod(conjuracao)
-    const total = baseVal + halfLevel + castAttrMod;
+    // Native T20 1.6.7 ignores attributes.cd on character spells (10 + floor(nivel/2) + mod);
+    // T20CP `spell-dc-bonus` makes spells use actor.system.attributes.cd + mod.
+    const baseActorCd = baseVal + halfLevel;
+    const actorCd = spellDCFixed ? toFiniteNumber(system.attributes?.cd, baseActorCd) : baseActorCd;
+    const total = actorCd + castAttrMod;
 
     const permanentEntries = [
       {
@@ -978,8 +1128,14 @@ export const SPELL_DC_DESCRIPTOR = Object.freeze({
       tempDeltas.push(attrEffects.tempDelta);
     }
 
-    // Active effects targeting system.attributes.cd — informational note (T20 ignores attributes.cd on character spells)
+    // Active effects targeting system.attributes.cd
     let hasGlobalCdEffect = false;
+    const cdInitOps = [];
+    const cdFinalOps = [];
+    const suppressedCdPool = spellDCFixed
+      ? (applied?.suppressed ?? []).filter((s) => s?.key === "system.attributes.cd" && (s?.effectUuid || s?.effectId))
+      : [];
+    let cdOpOrder = 0;
     for (const ef of effects) {
       const isTemp = isEffectTemporary(ef);
       const isCond = isEffectCondition(ef);
@@ -987,6 +1143,13 @@ export const SPELL_DC_DESCRIPTOR = Object.freeze({
       for (const ch of collectEffectChanges(ef, rollData)) {
         if (!SPELL_DC_AE_KEYS.has(ch.key)) continue;
         hasGlobalCdEffect = true;
+        if (spellDCFixed) {
+          if (consumeT20CPChangeMatch(suppressedCdPool, ef, ch)) continue;
+          const op = { ef, efName, isTemp, isCond, ch, priority: ch.priority, order: cdOpOrder++ };
+          if (ch.phase === "final") cdFinalOps.push(op);
+          else cdInitOps.push(op);
+          continue;
+        }
         const evalRes = ch.mode === "add" ? evaluateDeterministicFormula(ch.value, rollData) : { deterministic: false };
         const valTxt = ch.mode === "add" && evalRes.deterministic
           ? formatSigned(Math.trunc(evalRes.value))
@@ -1003,7 +1166,81 @@ export const SPELL_DC_DESCRIPTOR = Object.freeze({
       }
     }
 
-    if (hasGlobalCdEffect) {
+    if (spellDCFixed) {
+      let cdContribSum = 0;
+      const cdContribEntries = [];
+      for (const contrib of applied?.contributions ?? []) {
+        if (contrib?.path !== "system.attributes.cd") continue;
+        const val = Number(contrib.value);
+        if (!Number.isFinite(val) || val === 0) continue;
+        cdContribSum = zeroNoise(cdContribSum + val);
+        const entry = {
+          label: contrib.label || localize("PARAGON.Breakdown.BonusEntry"),
+          valueText: formatSigned(val),
+          numeric: val,
+          kind: "additive",
+          isTemporary: false,
+          isCondition: false,
+        };
+        cdContribEntries.push(entry);
+        effectEntries.push(entry);
+      }
+      if (cdInitOps.length > 0 || cdFinalOps.length > 0) {
+        // T20CP applies Fortalecimento Arcano (and any pre-AE cd contributions) before Active Effects run.
+        // Seed and update @attributes.cd per step so self-referential formulas read the replayed CD, not the finished CD.
+        const setCdInRollData = (rd, val) => {
+          if (!rd || rd.attributes?.cd === val) return rd;
+          return { ...rd, attributes: { ...(rd.attributes ?? {}), cd: val } };
+        };
+        const baseCdWithContribs = zeroNoise(baseActorCd + cdContribSum);
+        const cdReplayOpts = { setSelfInRollData: setCdInRollData };
+        const initReplay = replayNumericSkillField(baseCdWithContribs, cdInitOps, rollData, localize, cdReplayOpts);
+        const finalReplay = replayNumericSkillField(initReplay.value, cdFinalOps, rollData, localize, cdReplayOpts);
+        const allRecords = [...initReplay.records, ...finalReplay.records];
+        if (initReplay.hadOverride || finalReplay.hadOverride) {
+          for (const e of permanentEntries) {
+            if (e.label === localize("PARAGON.Breakdown.Base") || e.label === localize("PARAGON.Breakdown.HalfLevel")) {
+              e.superseded = true;
+              e.numeric = null;
+              e.detail = localize("PARAGON.Breakdown.Superseded");
+            }
+          }
+          for (const e of cdContribEntries) {
+            e.superseded = true;
+            e.numeric = null;
+            e.detail = localize("PARAGON.Breakdown.Superseded");
+          }
+          if (finalReplay.hadOverride) {
+            for (const rec of initReplay.records) {
+              rec.superseded = true;
+              rec.entry.superseded = true;
+              rec.entry.numeric = null;
+              rec.entry.detail = localize("PARAGON.Breakdown.Superseded");
+            }
+          }
+        }
+        for (const rec of allRecords) {
+          if (!rec.superseded && rec.entry.kind === "note" && Number.isFinite(rec.delta)) {
+            const num = rec.op?.ch?.mode === "override" ? rec.value : rec.delta;
+            effectEntries.push({ ...rec.entry, kind: "additive", numeric: num });
+          } else {
+            effectEntries.push(rec.entry);
+          }
+        }
+        if (initReplay.uncertain || finalReplay.uncertain) {
+          indeterminateTemp = true;
+        } else {
+          const permInit = replayNumericSkillField(baseCdWithContribs, cdInitOps.filter((o) => !o.isTemp), rollData, localize, cdReplayOpts);
+          const permFinal = replayNumericSkillField(permInit.value, cdFinalOps.filter((o) => !o.isTemp), rollData, localize, cdReplayOpts);
+          if (permInit.uncertain || permFinal.uncertain) {
+            indeterminateTemp = true;
+          } else {
+            const netCdTempDelta = zeroNoise(finalReplay.value - permFinal.value);
+            if (netCdTempDelta !== 0) tempDeltas.push(netCdTempDelta);
+          }
+        }
+      }
+    } else if (hasGlobalCdEffect) {
       notes.push(localize("PARAGON.Breakdown.SpellCDGlobalEffectNote"));
     }
 
@@ -1036,6 +1273,24 @@ export const SPELL_DC_DESCRIPTOR = Object.freeze({
     ];
     if (effectEntries.length) {
       groups.push({ id: "effects", label: localize("PARAGON.Breakdown.GroupEffects"), entries: effectEntries });
+    }
+    if (spellDCFixed) {
+      const additiveSum = [...permanentEntries, ...effectEntries]
+        .filter((e) => e.kind === "additive" && Number.isFinite(e.numeric))
+        .reduce((acc, e) => acc + e.numeric, 0);
+      const unattributedDelta = total - additiveSum;
+      if (unattributedDelta !== 0) {
+        groups.push({
+          id: "unattributed",
+          label: localize("PARAGON.Breakdown.GroupUnattributed"),
+          entries: [{
+            label: localize("PARAGON.Breakdown.Unattributed"),
+            valueText: formatSigned(unattributedDelta),
+            numeric: unattributedDelta,
+            kind: "additive",
+          }],
+        });
+      }
     }
 
     const state = computeStateFromTempDeltas(tempDeltas, {
@@ -3101,7 +3356,7 @@ function replayNumericSkillField(
   ops,
   evalRollDataBase,
   localize,
-  { detailPrefix = "", min = null, selfRefSkillKey = null, selfRefField = "value", peerFields = null } = {},
+  { detailPrefix = "", min = null, selfRefSkillKey = null, selfRefField = "value", setSelfInRollData = null, peerFields = null } = {},
 ) {
   let cur = toFiniteNumber(startVal, 0);
   const records = [];
@@ -3110,8 +3365,16 @@ function replayNumericSkillField(
   let hadOverride = false;
   let stepRdBase = evalRollDataBase;
 
-  if (selfRefSkillKey && stepRdBase) {
-    stepRdBase = setSkillFieldInRollData(stepRdBase, selfRefSkillKey, selfRefField, cur);
+  const updateSelfInRollData = (rd, val) => {
+    if (!rd) return rd;
+    if (typeof setSelfInRollData === "function") return setSelfInRollData(rd, val);
+    if (selfRefSkillKey) return setSkillFieldInRollData(rd, selfRefSkillKey, selfRefField, val);
+    return rd;
+  };
+  const hasSelfRef = Boolean(selfRefSkillKey || typeof setSelfInRollData === "function");
+
+  if (hasSelfRef && stepRdBase) {
+    stepRdBase = updateSelfInRollData(stepRdBase, cur);
   }
 
   // Interleave peer field ops in shared Foundry priority order when cross-field references exist
@@ -3155,8 +3418,8 @@ function replayNumericSkillField(
       }
       uncertain = true;
       selfTainted = true;
-      if (selfRefSkillKey && stepRdBase) {
-        stepRdBase = setSkillFieldInRollData(stepRdBase, selfRefSkillKey, selfRefField, NaN);
+      if (hasSelfRef && stepRdBase) {
+        stepRdBase = updateSelfInRollData(stepRdBase, NaN);
       }
       records.push({
         entry: {
@@ -3234,8 +3497,8 @@ function replayNumericSkillField(
       selfTainted = false;
       uncertain = false;
     }
-    if (selfRefSkillKey && stepRdBase && !selfTainted) {
-      stepRdBase = setSkillFieldInRollData(stepRdBase, selfRefSkillKey, selfRefField, cur);
+    if (hasSelfRef && stepRdBase && !selfTainted) {
+      stepRdBase = updateSelfInRollData(stepRdBase, cur);
     }
 
     if (op.ch.mode === "override") {
@@ -3376,7 +3639,15 @@ function computePeerSkillPreFinal(actor, peerKey, skillSim, localize, keep, simC
   ].filter((o) => o.ch.phase !== "final" && filterOp(o));
   const condiVal = replayNumericSkillField(toFiniteNumber(peerSource.condi, 0), condiOps, probeRollData, localize).value;
 
-  return Math.trunc(zeroNoise(halfLevel + treinoVal + attrVal + outrosVal + pdaVal + sizeVal + globalSum + bonusSum + condiVal));
+  const peerBonusPath = `system.pericias.${peerKey}.bonus`;
+  let peerPostTruncContrib = 0;
+  for (const c of skillSim.applied?.contributions ?? []) {
+    if (c?.path === peerBonusPath && c?.target === "skill-value" && Number.isFinite(Number(c.value))) {
+      peerPostTruncContrib = zeroNoise(peerPostTruncContrib + Number(c.value));
+    }
+  }
+
+  return zeroNoise(Math.trunc(zeroNoise(halfLevel + treinoVal + attrVal + outrosVal + pdaVal + sizeVal + globalSum + bonusSum + condiVal)) + peerPostTruncContrib);
 }
 
 function collectFinalPeerFields(actor, selfSkillKey, selfField, finalOps, skillSim, localize, ownCondiPreFinal, keep, simCtx = null) {
@@ -3654,16 +3925,34 @@ function getSkillSimCache(ctx) {
   const shieldItem = equipItems.find((i) => i.system?.tipo === "escudo") ?? null;
   const accessoryItems = equipItems.filter((i) => !["leve", "pesada", "escudo"].includes(i.system?.tipo));
 
-  const pdaInitialOps = (opsByKey.get("system.attributes.defesa.pda") ?? []).filter((op) => op.ch.phase !== "final");
+  const applied = ctx.t20cp?.applied ?? null;
+  const suppressedPdaReasons = new Set(["redirected", "folded", "not-stacking"]);
+  const suppressedPdaPool = (applied?.suppressed ?? [])
+    .filter((s) => s?.key === "system.attributes.defesa.pda" && suppressedPdaReasons.has(s?.reason) && (s?.effectUuid || s?.effectId));
+  const pdaNotStacking = (applied?.suppressed ?? [])
+    .filter((s) => s?.key === "system.attributes.defesa.pda" && s?.reason === "not-stacking");
+  const suppressedPdaAccessoryIds = new Set(
+    pdaNotStacking
+      .filter((s) => !s?.effectId && (s?.item?.id || s?.sourceItemId))
+      .map((s) => s.item?.id ?? s.sourceItemId),
+  );
+  const pdaContributions = (applied?.contributions ?? [])
+    .filter((c) => c?.path === "system.attributes.defesa.pda" && Number.isFinite(Number(c?.value)) && Number(c.value) !== 0);
+  const pdaContributionsSum = zeroNoise(pdaContributions.reduce((acc, c) => acc + Number(c.value), 0));
+
+  const pdaInitialOps = (opsByKey.get("system.attributes.defesa.pda") ?? [])
+    .filter((op) => op.ch.phase !== "final" && !consumeT20CPChangeMatch(suppressedPdaPool, op.ef, op.ch));
   const pdaSource = toFiniteNumber(sourceSystem?.attributes?.defesa?.pda, 0);
   const pdaReplay = replayPenaltyField(pdaSource, pdaInitialOps, probeRollData, localize);
   const pdaItemsPenalty = zeroNoise(
     (armorItem ? toFiniteNumber(armorItem.system?.armadura?.penalidade, 0) : 0)
     + (shieldItem ? toFiniteNumber(shieldItem.system?.armadura?.penalidade, 0) : 0)
-    + accessoryItems.reduce((acc, it) => acc + toFiniteNumber(it.system?.armadura?.penalidade, 0), 0),
+    + accessoryItems
+      .filter((it) => !(it.id && suppressedPdaAccessoryIds.has(it.id)))
+      .reduce((acc, it) => acc + toFiniteNumber(it.system?.armadura?.penalidade, 0), 0),
   );
   const preEquipPda = pdaReplay.value;
-  const postEquipPda = zeroNoise(preEquipPda + pdaItemsPenalty);
+  const postEquipPda = zeroNoise(preEquipPda + pdaItemsPenalty + pdaContributionsSum);
 
   // Training bonus (attributes.treino) base from level + initial-phase AEs (final-phase treino does not affect prepareSkill)
   const treinoInitOps = (opsByKey.get("system.attributes.treino") ?? []).filter((op) => op.ch.phase !== "final");
@@ -3946,6 +4235,12 @@ function getSkillSimCache(ctx) {
     pdaSource,
     pdaInitialOps,
     pdaReplay,
+    pdaItemsPenalty,
+    pdaContributions,
+    pdaContributionsSum,
+    pdaNotStacking,
+    suppressedPdaAccessoryIds,
+    applied,
     treinoBase,
     treinoInitOps,
     treinoReplay,
@@ -4255,6 +4550,7 @@ function createSkillDescriptor(skillKey) {
           }
         }
         for (const acc of accessoryItems) {
+          if (acc.id && skillSim.suppressedPdaAccessoryIds?.has(acc.id)) continue;
           const pen = toFiniteNumber(acc.system?.armadura?.penalidade, 0);
           if (pen !== 0) {
             permanentEntries.push({
@@ -4272,6 +4568,32 @@ function createSkillDescriptor(skillKey) {
             if (rec.indeterminate) indeterminateTemp = true;
             else if (rec.isTemp && rec.delta !== 0) preFinalTempDeltas.push(rec.delta);
           }
+        }
+        for (const contrib of skillSim.pdaContributions ?? []) {
+          const val = Number(contrib.value);
+          effectEntries.push({
+            label: contrib.target === "actor-pda"
+              ? localize("PARAGON.Breakdown.ArmorPenaltyReduction")
+              : (contrib.label || localize("PARAGON.Breakdown.ArmorPenaltyReduction")),
+            detail: contrib.target === "actor-pda" ? undefined : localize("PARAGON.Breakdown.ArmorPenaltyReduction"),
+            valueText: formatSigned(val),
+            numeric: val,
+            kind: "additive",
+            isTemporary: false,
+            isCondition: false,
+          });
+        }
+        for (const sup of skillSim.pdaNotStacking ?? []) {
+          effectEntries.push({
+            label: sup.label || localize("PARAGON.Breakdown.EffectFallback"),
+            detail: localize("PARAGON.Breakdown.NotStacking"),
+            valueText: formatSuppressedValue(sup.value),
+            numeric: null,
+            kind: "note",
+            superseded: true,
+            isTemporary: false,
+            isCondition: false,
+          });
         }
         if (pdaReplay.uncertain) hasNonDeterministicTerm = true;
       }
@@ -4498,13 +4820,43 @@ function createSkillDescriptor(skillKey) {
       }
       if (condiReplay.uncertain) hasNonDeterministicTerm = true;
 
+      // T20CP skill-level contributions (e.g. `non-proficiency` penalties with target: "skill-value")
+      const applied = ctx.t20cp?.applied ?? null;
+      const skillBonusKey = `system.pericias.${skillKey}.bonus`;
+      const skillContributions = (applied?.contributions ?? [])
+        .filter((c) => c?.path === skillBonusKey && Number.isFinite(Number(c?.value)) && Number(c.value) !== 0);
+      let skillPreTruncContribSum = 0;
+      let skillPostTruncContribSum = 0;
+      const postTruncContribEntries = [];
+      for (const contrib of skillContributions) {
+        const val = Number(contrib.value);
+        const entry = {
+          label: contrib.label || localize("PARAGON.Breakdown.SkillBonusEntry"),
+          valueText: formatSigned(val),
+          numeric: val,
+          kind: "additive",
+          isTemporary: false,
+          isCondition: false,
+        };
+        if (contrib.target === "skill-value") {
+          skillPostTruncContribSum = zeroNoise(skillPostTruncContribSum + val);
+          postTruncContribEntries.push(entry);
+        } else {
+          skillPreTruncContribSum = zeroNoise(skillPreTruncContribSum + val);
+          effectEntries.push(entry);
+        }
+      }
+
       // Only attribute residual condi when neither initial override nor final non-additive change replaced the field
       if (!condiReplay.hadOverride && !hasFinalNonAdditiveCondi) {
         const condiTotal = zeroNoise(toFiniteNumber(skill.condi, 0) - finalCondiDelta);
         const residualCondi = zeroNoise(condiTotal - condiReplay.value);
         if (residualCondi !== 0) {
+          const syntheticCondi = (applied?.changes ?? [])
+            .filter((c) => c?.key === `system.pericias.${skillKey}.condi` && c?.syntheticBy === "condition-skill-lists");
+          const matchingSynthetic = syntheticCondi.find((c) => Number(c.value) === condiTotal) ?? syntheticCondi[0];
           effectEntries.push({
-            label: localize("PARAGON.Breakdown.TagCondition"),
+            label: matchingSynthetic?.label || localize("PARAGON.Breakdown.TagCondition"),
             valueText: formatSigned(residualCondi),
             numeric: residualCondi,
             kind: "additive",
@@ -4515,13 +4867,15 @@ function createSkillDescriptor(skillKey) {
         }
       }
 
-      // Compute exact pre-final sum (preserving fractional contributions like +0.5 + +0.5 = +1 before T20 parseInt)
+      // Compute exact pre-final sum (preserving fractional contributions like +0.5 + +0.5 = +1 before T20 parseInt),
+      // then add post-truncation `skill-value` contributions (e.g. T20CP `non-proficiency`) before final-phase ops.
       const preFinalExactSum = zeroNoise(
         [...permanentEntries, ...effectEntries]
           .filter((e) => e.kind === "additive" && typeof e.numeric === "number")
           .reduce((acc, e) => acc + e.numeric, 0),
       );
-      const preFinalTruncated = Math.trunc(preFinalExactSum);
+      for (const entry of postTruncContribEntries) effectEntries.push(entry);
+      const preFinalTruncated = zeroNoise(Math.trunc(preFinalExactSum) + skillPostTruncContribSum);
 
       // 11. Final-phase AEs on system.pericias.<skillKey>.value (priority replay using finalPhaseRollData;
       //     selfRefSkillKey + peerFields replay referenced @pericias.<k>.<field> ops in shared Foundry priority order;
@@ -4784,11 +5138,7 @@ function createSkillDescriptor(skillKey) {
       }
       if (residualCondiVal !== 0) recordTempOp(RESIDUAL_CONDI_TOKEN, "condi");
 
-      const pdaItemsPenalty = zeroNoise(
-        (skillSim.armorItem ? toFiniteNumber(skillSim.armorItem.system?.armadura?.penalidade, 0) : 0)
-        + (skillSim.shieldItem ? toFiniteNumber(skillSim.shieldItem.system?.armadura?.penalidade, 0) : 0)
-        + skillSim.accessoryItems.reduce((acc, it) => acc + toFiniteNumber(it.system?.armadura?.penalidade, 0), 0),
-      );
+      const pdaItemsPenalty = skillSim.pdaItemsPenalty;
 
       const abilityTempSet = new Set(skillSim.abilitySim.plan.abilityTempEffects);
       const treinoTempSet = new Set(treinoInitOps.filter((o) => o.isTemp).map((o) => o.ef));
@@ -4969,7 +5319,7 @@ function createSkillDescriptor(skillKey) {
             ? replayPenaltyField(skillSim.pdaSource, skillSim.pdaInitialOps.filter(keep), probeRollData, localize)
             : { value: -Math.abs(skillSim.pdaSource), uncertain: false };
           const simPreEquipPda = pr.value;
-          const simPostEquipPda = zeroNoise(simPreEquipPda + pdaItemsPenalty);
+          const simPostEquipPda = zeroNoise(simPreEquipPda + pdaItemsPenalty + (skillSim.pdaContributionsSum ?? 0));
           simPostEquipPdaVal = simPostEquipPda;
           if (simUsesPda) simPda = simPostEquipPda;
           if (pr.uncertain) simUncertain = true;
@@ -5125,9 +5475,9 @@ function createSkillDescriptor(skillKey) {
         const simResidualCondi = (!excludeSet || !excludeSet.has(RESIDUAL_CONDI_TOKEN)) ? residualCondiVal : 0;
 
         const simPreFinalExact = zeroNoise(
-          halfLevel + simAttrVal + simTreino + simSizeVal + simPda + or.value + simBonus + simGlobal + simCondi + simResidualCondi,
+          halfLevel + simAttrVal + simTreino + simSizeVal + simPda + or.value + simBonus + simGlobal + simCondi + simResidualCondi + skillPreTruncContribSum,
         );
-        const simPreFinalTrunc = Math.trunc(simPreFinalExact);
+        const simPreFinalTrunc = zeroNoise(Math.trunc(simPreFinalExact) + skillPostTruncContribSum);
 
         let simFinalPhaseRd = simPreFinalRd;
         if (finalValueOps.length > 0) {
@@ -5354,6 +5704,23 @@ export function resolveStatBreakdown(statKey, actor, options = {}) {
     effects = getApplicableEffects(actor, options.effects);
   }
   const localize = options.localize ?? defaultLocalize;
+  const resolveT20CP = () => {
+    const injected = options.t20cp;
+    if (injected) {
+      return {
+        isActive: (id) => (typeof injected.isActive === "function" ? Boolean(injected.isActive(id)) : false),
+        applied: injected.applied !== undefined
+          ? injected.applied
+          : (typeof injected.appliedChanges === "function" ? injected.appliedChanges(actor) : null),
+      };
+    }
+    const api = getT20CPApi();
+    return {
+      isActive: (id) => isT20CPFeatureActive(id, { api }),
+      applied: getT20CPAppliedChanges(actor, { api }),
+    };
+  };
+  const t20cp = renderCache ? (renderCache._t20cp ??= resolveT20CP()) : resolveT20CP();
 
   return descriptor.collect({
     actor,
@@ -5363,6 +5730,7 @@ export function resolveStatBreakdown(statKey, actor, options = {}) {
     effects,
     localize,
     options,
+    t20cp,
   });
 }
 
