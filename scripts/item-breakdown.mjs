@@ -427,7 +427,7 @@ function isArmorPenaltyReducer(ef) {
   if (PENALTY_REDUCER_IDS.has(ef.flags?.tormenta20?.upgrade)) return true;
   const srcId = String(ef._stats?.compendiumSource ?? "").split(".").pop();
   if (PENALTY_REDUCER_SOURCES.has(srcId)) return true;
-  return PENALTY_REDUCER_NAMES.has(normalizeLabel(ef.name));
+  return PENALTY_REDUCER_NAMES.has(normalizeText(ef.name));
 }
 
 function resolvePdaDelta(literal, ef, penaltyReductionFixed) {

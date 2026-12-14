@@ -802,6 +802,60 @@ test("community-patches compatibility: uses _source base stats (no double-counti
   assert.equal(lightModel.metrics.find((m) => m.id === "penalty").numeric, 0);
 });
 
+test("penaltyReductionFixed: handles non-reducer PDA effects (e.g. Reforçada) and name-only reducers without throwing", () => {
+  const refEf = makeEffect({
+    id: "ef-ref",
+    name: "Reforçada",
+    upgradeType: "improvement",
+    identifier: "reinforced",
+    compendiumSource: UUIDS.reforcada,
+    changes: [
+      { key: "system.attributes.defesa.bonus", type: "add", value: "1" },
+      { key: "system.attributes.defesa.pda", type: "add", value: "1" },
+    ],
+  });
+  const nameOnlyReducer = makeEffect({
+    id: "ef-aj-name",
+    name: "Ajustada",
+    upgradeType: "improvement",
+    changes: [{ key: "system.attributes.defesa.pda", type: "add", value: "-1" }],
+  });
+  const armor = makeItem({
+    id: "armor-zayn",
+    type: "equipamento",
+    name: "Couraça Reforçada e Ajustada",
+    system: {
+      tipo: "leve",
+      equipado: true,
+      equipado2: { slot: 4.2, type: "body" },
+      armadura: { value: 5, penalidade: -4, maxAtr: 0 },
+      upgrades: { improvement: [UUIDS.reforcada] },
+    },
+    effects: [refEf, nameOnlyReducer],
+  });
+  const actor = makeActor({ items: [armor], appliedEffects: [refEf, nameOnlyReducer] });
+  const model = buildItemBreakdownModel(armor, {
+    actor,
+    localize,
+    t20Config: T20_CONFIG,
+    useEquipmentSlots: true,
+    penaltyReductionFixed: true,
+  });
+
+  const refRow = model.rows.find((r) => r.name === "Reforçada");
+  const refPda = refRow.changes.find((c) => c.key === "system.attributes.defesa.pda");
+  assert.equal(refPda.valueText, "-1");
+  assert.equal(refPda.polarity, "worse");
+
+  const ajRow = model.rows.find((r) => r.name === "Ajustada");
+  const ajPda = ajRow.changes.find((c) => c.key === "system.attributes.defesa.pda");
+  assert.equal(ajPda.valueText, "+1");
+  assert.equal(ajPda.polarity, "better");
+
+  // Base -4, Reforçada -1, Ajustada +1 -> net -4
+  assert.equal(model.metrics.find((m) => m.id === "penalty").numeric, -4);
+});
+
 test("createLiveItemPinController: lifecycle, token vs actor identity, async generation, dismiss cancellation", async () => {
   const committed = [];
   const closed = [];
