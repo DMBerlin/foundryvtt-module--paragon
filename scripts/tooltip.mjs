@@ -1,5 +1,6 @@
 import { MODULE_ID } from "./constants.mjs";
 import { buildItemBreakdownModel, SUPPORTED_BREAKDOWN_ITEM_TYPES } from "./item-breakdown.mjs";
+import { isT20CPFeatureActive } from "./t20cp.mjs";
 
 const esc = (str) => foundry.utils.escapeHTML(String(str ?? ""));
 
@@ -387,14 +388,8 @@ export async function buildItemTooltipHTML(
     const pack = globalThis.game?.packs?.get?.("world.item-upgrades");
     const expected = Number(pack?.index?.size ?? 0);
     const catalogReady = Array.isArray(catalog) && expected > 0 && catalog.length >= expected;
-    const communityPatches = globalThis.game?.modules?.get?.("t20-community-patches");
-    const isPatchActive = (id) => {
-      if (!communityPatches?.active || !Array.isArray(communityPatches.api?.status)) return false;
-      const entry = communityPatches.api.status.find((s) => s?.id === id);
-      return Boolean(entry && (entry.state === "applied" || entry.state === "forced"));
-    };
-    const penaltyReductionFixed = isPatchActive("armor-penalty-reduction");
-    const suppressedUsageFixed = isPatchActive("suppressed-usage-effects");
+    const penaltyReductionFixed = isT20CPFeatureActive("armor-penalty-reduction");
+    const suppressedUsageFixed = isT20CPFeatureActive("suppressed-usage-effects");
     const model = buildItemBreakdownModel(item, {
       actor: actor ?? item.parent ?? null,
       stackSpaces,

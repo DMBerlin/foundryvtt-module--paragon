@@ -40,6 +40,7 @@ import {
   buildSpellDCBreakdown,
   resolveStatBreakdown,
 } from "../stat-breakdown.mjs";
+import { getT20CPSetting, isT20CPFeatureActive, isT20CPSkillPickerPower } from "../t20cp.mjs";
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ActorSheetV2 } = foundry.applications.sheets;
@@ -2151,7 +2152,10 @@ export class ParagonCharacterSheet extends HandlebarsApplicationMixin(ActorSheet
         toCreate.push(itemData);
       } else if (itemData.type === "poder") {
         const tags = itemData.system?.automationtags ?? [];
-        if (tags.includes("pericia")) {
+        const t20cpHandlesSkillPicker = isT20CPFeatureActive("skill-picker")
+          && getT20CPSetting("skill-picker", "skillPickerRule") === "on"
+          && isT20CPSkillPickerPower(itemData);
+        if (tags.includes("pericia") && !t20cpHandlesSkillPicker) {
           const selected = await promptSkillTrainingSelection(actor, itemData.name);
           if (!Array.isArray(selected) || !selected.length) continue;
           applyTrainedSkillsToPower(itemData, selected);
