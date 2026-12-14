@@ -684,7 +684,6 @@ function classifyEffect({
     ) {
       actorState = "suppressed";
       actorStateLabel = localize("PARAGON.ItemBreakdown.StateOnEquip");
-      suppressedByEquip = true;
     }
     onUseMeta = {
       ...scopeInfo,

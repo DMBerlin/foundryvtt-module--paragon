@@ -3912,7 +3912,7 @@ function getSkillSimCache(ctx) {
           const phaseRepl = withEffectReplacementData(phaseBase, ef);
           if (!checkCachedEligibility(ef, ch.rawChange, ch.phase, phaseRepl, eligCache)) continue;
         }
-        const priority = Number.isFinite(Number(ch.priority)) ? Number(ch.priority) : defaultPriorityForMode(ch.mode);
+        const priority = Number.isFinite(Number(ch.priority)) ? Number(ch.priority) : (DEFAULT_MODE_PRIORITY[ch.mode] ?? 20);
         pushOp(k, { ef, efName, isTemp, isCond, ch, priority, order: order++ });
       }
     }

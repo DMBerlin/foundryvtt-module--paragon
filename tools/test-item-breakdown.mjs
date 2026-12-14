@@ -856,6 +856,41 @@ test("penaltyReductionFixed: handles non-reducer PDA effects (e.g. Reforçada) a
   assert.equal(model.metrics.find((m) => m.id === "penalty").numeric, -4);
 });
 
+test("suppressedUsageFixed: unequipped item with external-scope on-use effect (e.g. Dedo de Ente) marks suppressedByEquip without throwing", () => {
+  const onUseEf = makeEffect({
+    id: "ef-dedo-ente",
+    name: "Dedo de Ente",
+    transfer: false,
+    onuse: true,
+    abilityUse: { automatic: false, aumenta: false, custo: 1, types: ["magia"], names: [] },
+    changes: [{ key: "system.attributes.cd", type: "add", value: "1" }],
+  });
+  const esoteric = makeItem({
+    id: "item-dedo-ente",
+    type: "equipamento",
+    name: "Dedo de Ente",
+    system: {
+      tipo: "esoterico",
+      equipado: false,
+      equipado2: { slot: 0, type: "hand" },
+    },
+    effects: [onUseEf],
+  });
+  const actor = makeActor({ items: [esoteric], appliedEffects: [] });
+  const model = buildItemBreakdownModel(esoteric, {
+    actor,
+    localize,
+    t20Config: T20_CONFIG,
+    useEquipmentSlots: true,
+    suppressedUsageFixed: true,
+  });
+
+  const row = model.rows.find((r) => r.name === "Dedo de Ente");
+  assert.ok(row);
+  assert.equal(row.actorState, "suppressed");
+  assert.equal(row.actorStateLabel, localize("PARAGON.ItemBreakdown.StateOnEquip"));
+});
+
 test("createLiveItemPinController: lifecycle, token vs actor identity, async generation, dismiss cancellation", async () => {
   const committed = [];
   const closed = [];
